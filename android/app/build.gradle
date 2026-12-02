@@ -18,13 +18,13 @@ def ksFile = System.getenv("CB_KEYSTORE") ?: "${rootDir}/quest-sideload.keystore
 android {
     namespace 'com.morgevr.cannonballdx'
     compileSdk 34
-    ndkVersion System.getenv("CB_NDK_VERSION") ?: "29.0.14206865"
+    ndkVersion = System.getenv("CB_NDK_VERSION") ?: "29.0.14206865"
 
     defaultConfig {
         applicationId 'com.morgevr.cannonballdx'
         minSdk 29            // Quest system software is Android 10 or later
         targetSdk 32
-        versionCode (System.getenv("CB_VERSION_CODE") ?: "1") as int
+        versionCode = (System.getenv("CB_VERSION_CODE") ?: "1").toInteger()
         versionName "1.04-vr1"
 
         ndk {
@@ -44,9 +44,9 @@ android {
     signingConfigs {
         sideload {
             storeFile file(ksFile)
-            storePassword System.getenv("CB_KEYSTORE_PASSWORD") ?: "cannonball-sideload"
-            keyAlias System.getenv("CB_KEY_ALIAS") ?: "cannonball"
-            keyPassword System.getenv("CB_KEY_PASSWORD") ?: "cannonball-sideload"
+            storePassword = System.getenv("CB_KEYSTORE_PASSWORD") ?: "cannonball-sideload"
+            keyAlias = System.getenv("CB_KEY_ALIAS") ?: "cannonball"
+            keyPassword = System.getenv("CB_KEY_PASSWORD") ?: "cannonball-sideload"
         }
     }
 
