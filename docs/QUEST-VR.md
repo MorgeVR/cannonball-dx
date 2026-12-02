@@ -1,0 +1,93 @@
+# CannonBall DX VR for Meta Quest
+
+A standalone build of CannonBall DX for Meta Quest headsets (Quest 3 and
+3S, also Quest 2 and Pro). The game appears on a large 3D screen in front of
+you, using the layered stereo 3D described in `STEREO-3D.md`, and you drive
+with the controllers held like a steering wheel.
+
+## Install
+
+1. **Enable Developer Mode** on the headset (free): create a Meta developer
+   account / organisation, then turn on Developer Mode for the headset in
+   the Meta Horizon phone app (Devices > Headset settings > Developer Mode).
+2. **Install the APK** `CannonBallDX-VR.apk` with SideQuest or Meta Quest
+   Developer Hub, or `adb install -r CannonBallDX-VR.apk`.
+3. **Copy your ROMs**: your own OutRun Revision B ROMs, for example a MAME
+   `outrun.zip`, go into the app's folder on the headset:
+
+   `Android/data/com.morgevr.cannonballdx/files/roms/`
+
+   The folder is created the first time the app starts. With SideQuest use
+   its file browser; with a USB cable, open the headset's storage on your
+   PC (allow USB access in the headset when asked).
+4. Start **CannonBall DX VR** from **Unknown Sources** in the app library.
+
+Without ROMs the app shows where to copy them and closes.
+
+Updates install over the previous version and keep your ROMs and settings.
+Uninstalling the app deletes its folder, ROMs included.
+
+## Controls
+
+| Control | Action |
+| ------- | ------ |
+| **Both grips + turn your hands** | Two-handed steering: turn like a real wheel |
+| **One grip + twist your wrist** | One-handed steering (either hand) |
+| Left thumbstick (no grip held) | Steering |
+| Right trigger | Accelerate |
+| Left trigger | Brake |
+| A / X | Gear (follows the game's gear setting; with two-button gears, X = low, A = high) |
+| B | Change view; Back in menus |
+| Y | Start |
+| Left menu button (≡) | CannonBall menu |
+| Thumbsticks | Move around menus; A selects |
+| Hold the Meta button | Recentre the screen |
+
+Steering is relative: wherever your hands are when you squeeze the grips,
+the wheel stays where it was and follows your movement from there. You can
+let go with one hand, or swap hands, without the steering jumping.
+Released, the wheel returns to the centre.
+
+## Settings
+
+The 3D depth and pop-out are in the menu under Settings > Video >
+Video Enhancements, as on the PC. Screen and wheel settings are in
+`config.xml` in the app folder (created when you first leave the game):
+
+| Setting | Default | Meaning |
+| ------- | ------- | ------- |
+| `video.vr.screen_distance` | 300 | Screen distance, cm |
+| `video.vr.screen_width` | 400 | Screen width, cm |
+| `video.vr.screen_height` | -15 | Screen centre height relative to eye level, cm |
+| `video.vr.refresh` | 120 | Headset refresh rate, Hz (the highest offered rate at or below this) |
+| `video.vr.wheel_lock` | 90 | Two-handed: wheel rotation for full lock, degrees |
+| `video.vr.wheel_lock_one_hand` | 70 | One-handed: wrist twist for full lock, degrees |
+| `video.vr.swap_eyes` | 0 | 1 swaps the left and right images, if the depth looks inside-out |
+
+At 120 Hz each 60 fps game frame is shown for exactly two headset frames,
+the smoothest option. The game pauses while the Quest menu is open.
+
+The VR build uses the stereo mode "top and bottom" internally, which keeps
+the full horizontal detail for each eye; the other modes also work. The
+engine resolution can't be changed while the app is running in VR yet.
+
+## Troubleshooting
+
+`cannonball.log` in the app folder has the game's log. Attach it to
+reports.
+
+## Building
+
+The APK is built by GitHub Actions (`.github/workflows/quest-build.yml`) on
+the `quest-vr` branch. Locally: Android SDK with NDK 29, CMake 3.31 and
+Java 17, then
+
+```
+git clone --depth 1 -b release-2.30.12 https://github.com/libsdl-org/SDL.git android/SDL
+cd android && gradle assembleRelease
+```
+
+The build signs with `android/quest-sideload.keystore`, a key made only for
+sideloading this app, so updates install over each other. Its password is
+in `android/app/build.gradle`; set `CB_KEYSTORE`, `CB_KEYSTORE_PASSWORD`,
+`CB_KEY_ALIAS` and `CB_KEY_PASSWORD` to sign with your own key instead.
