@@ -39,9 +39,25 @@ jobs:
           done
           exit 1
 
+      - name: Inspect APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/*.apk out/CannonBallDX-VR.apk
+          APK=out/CannonBallDX-VR.apk
+          BT=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          NDKBIN=$(ls -d $ANDROID_HOME/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin | sort -V | tail -1)
+          echo "== size"; ls -la $APK
+          echo "== contents"; unzip -l $APK | grep -E "lib/|assets/|classes|AndroidManifest"
+          echo "== badging"; $BT/aapt2 dump badging $APK | grep -E "package:|sdkVersion|targetSdk|launchable|uses-feature|native-code" || true
+          echo "== signature"; $BT/apksigner verify --print-certs $APK | head -5
+          echo "== native deps"
+          mkdir -p so && unzip -q -o $APK 'lib/arm64-v8a/*' -d so
+          for f in so/lib/arm64-v8a/*.so; do echo "-- $f"; $NDKBIN/llvm-readelf -d $f | grep NEEDED; done
+          echo "== SDL_main exported"; $NDKBIN/llvm-nm -D --defined-only so/lib/arm64-v8a/libcannonball-dx.so | grep -E " SDL_main$" || echo "MISSING SDL_main"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: CannonBallDX-VR-${{ github.run_number }}
-          path: android/app/build/outputs/apk/release/*.apk
+          path: out/CannonBallDX-VR.apk
           if-no-files-found: error
