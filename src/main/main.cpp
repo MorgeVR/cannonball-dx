@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <string>
 #include <vector>
 
@@ -719,7 +720,12 @@ void pin_thread_to_core(std::thread& t, int core_id) {
     CPU_SET(core_id, &cpuset);
 
     pthread_t handle = t.native_handle();
+#ifdef __ANDROID__
+    // Bionic has no pthread_setaffinity_np: set it on the thread's kernel ID.
+    int err = sched_setaffinity(pthread_gettid_np(handle), sizeof(cpuset), &cpuset) == 0 ? 0 : errno;
+#else
     int err = pthread_setaffinity_np(handle, sizeof(cpuset), &cpuset);
+#endif
     if (err != 0) {
         std::cerr << "Error setting affinity for thread to core "
                   << core_id << ": " << std::strerror(err) << "\n";

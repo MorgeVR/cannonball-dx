@@ -565,6 +565,8 @@ if(WITH_MP3 AND ANDROID AND TARGET libmpg123)
     message(STATUS "mpg123 built from source, enabling MP3 playback.")
     target_compile_definitions(cannonball-dx PRIVATE WITH_MP3)
     target_link_libraries(cannonball-dx PRIVATE libmpg123)
+    # The target only exports its build folder; the public header is in the source tree.
+    target_include_directories(cannonball-dx PRIVATE "${cannonball_mpg123_SOURCE_DIR}/src/include")
 elseif(WITH_MP3)
     find_path(MPG123_INCLUDE_DIR mpg123.h)
     find_library(MPG123_LIBRARY NAMES mpg123 libmpg123)
