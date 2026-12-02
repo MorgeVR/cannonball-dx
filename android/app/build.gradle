@@ -1,0 +1,103 @@
+plugins {
+    id 'com.android.application'
+}
+
+// SDL2 source tree (Java glue + native library), checked out by the CI
+// workflow into android/SDL. Same version for both halves.
+def sdlDir = file("${rootDir}/SDL")
+if (!sdlDir.exists()) {
+    throw new GradleException("SDL2 source not found at ${sdlDir}. Clone it with:\n" +
+        "  git clone --depth 1 -b release-2.30.12 https://github.com/libsdl-org/SDL.git android/SDL")
+}
+
+// Fixed signing key so each build installs over the previous one (keeping
+// the ROMs and settings in the app's folder). Override with environment
+// variables to use a private key instead.
+def ksFile = System.getenv("CB_KEYSTORE") ?: "${rootDir}/quest-sideload.keystore"
+
+android {
+    namespace 'com.morgevr.cannonballdx'
+    compileSdk 34
+    ndkVersion System.getenv("CB_NDK_VERSION") ?: "29.0.14206865"
+
+    defaultConfig {
+        applicationId 'com.morgevr.cannonballdx'
+        minSdk 29            // Quest system software is Android 10 or later
+        targetSdk 32
+        versionCode (System.getenv("CB_VERSION_CODE") ?: "1") as int
+        versionName "1.04-vr1"
+
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DCB_SDL2_SOURCE_DIR=${sdlDir}",
+                          "-DANDROID_STL=c++_shared",
+                          "-DQUIET_BUILD=ON",
+                          "-DSUPER_QUIET=ON"
+                targets "cannonball-dx", "SDL2"
+            }
+        }
+    }
+
+    signingConfigs {
+        sideload {
+            storeFile file(ksFile)
+            storePassword System.getenv("CB_KEYSTORE_PASSWORD") ?: "cannonball-sideload"
+            keyAlias System.getenv("CB_KEY_ALIAS") ?: "cannonball"
+            keyPassword System.getenv("CB_KEY_PASSWORD") ?: "cannonball-sideload"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.sideload
+        }
+        debug {
+            signingConfig signingConfigs.sideload
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            version '3.31.5'
+        }
+    }
+
+    buildFeatures {
+        prefab true
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs += ["${sdlDir}/android-project/app/src/main/java"]
+            assets.srcDirs += ["${buildDir}/generated/cbassets"]
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging false
+        }
+    }
+}
+
+dependencies {
+    // Khronos OpenXR loader (works with the Quest's OpenXR runtime).
+    implementation 'org.khronos.openxr:openxr_loader_for_android:1.1.+'
+}
+
+// Game data packed into the APK; unpacked to the app folder on start.
+tasks.register('copyGameAssets', Copy) {
+    from("${rootDir}/../res") {
+        include '*.glsl', 'gamecontrollerdb.txt', 'tilemap.bin', 'tilepatch.bin'
+        into 'res'
+    }
+    from("${rootDir}/quest/config.xml") { into 'res' }
+    from("${rootDir}/../roms/roms.txt") { into 'roms' }
+    into "${buildDir}/generated/cbassets"
+}
+preBuild.dependsOn 'copyGameAssets'

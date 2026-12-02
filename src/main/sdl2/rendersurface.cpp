@@ -573,7 +573,13 @@ bool RenderSurface::init_sdl(int video_mode)
     // --------------------------------------------------------
     SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");   // tell SDL to prefer ANGLE/GLES
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#ifdef __ANDROID__
+    // Quest (OpenXR) requires an OpenGL ES 3 context. ES 3 runs the same
+    // GLSL ES 1.00 shaders as the desktop ES 2 path.
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,   3);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,   2);
+#endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,   0);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,            1);
 
@@ -1728,4 +1734,14 @@ void RenderSurface::draw_frame(uint16_t* pixels, int fastpass)
     activity_counter.fetch_sub(1, std::memory_order_acq_rel);
     std::unique_lock<std::mutex> lock(mtx);
     cv.notify_all();  // In case disable() is waiting
+}
+
+// ------------------------------------------------------------------------------------------------
+// VR bridge: route the final draw into an external framebuffer (headset swapchain image).
+// Plain functions so the VR module needn't include the GL backend's headers.
+// ------------------------------------------------------------------------------------------------
+namespace vr_bridge
+{
+    void set_render_target(unsigned int fbo, int width, int height) { glb::set_render_target(fbo, width, height); }
+    void clear_render_target() { glb::clear_render_target(); }
 }

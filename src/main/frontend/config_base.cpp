@@ -238,6 +238,13 @@ void Config::load()
     video.stereo        = std::clamp(cfg.get_int("video.stereo",        0), 0, 3);   // Stereo 3D output mode
     video.stereo_depth  = std::clamp(cfg.get_int("video.stereo_depth", 10), 0, 48);  // Separation at infinity (native px)
     video.stereo_popout = std::clamp(cfg.get_int("video.stereo_popout",50), 0, 200); // Pop-out limit (%)
+    video.vr_screen_distance = std::clamp(cfg.get_int("video.vr.screen_distance", 300), 100, 1000);
+    video.vr_screen_width    = std::clamp(cfg.get_int("video.vr.screen_width",    400), 50, 1500);
+    video.vr_screen_height   = std::clamp(cfg.get_int("video.vr.screen_height",   -15), -200, 200);
+    video.vr_refresh         = cfg.get_int("video.vr.refresh",                    120);
+    video.vr_swap_eyes       = cfg.get_int("video.vr.swap_eyes",                  0) ? 1 : 0;
+    video.vr_wheel_lock      = std::clamp(cfg.get_int("video.vr.wheel_lock",      90), 30, 450);
+    video.vr_wheel_lock_one  = std::clamp(cfg.get_int("video.vr.wheel_lock_one_hand", 70), 20, 180);
     video.vsync         = cfg.get_int("video.vsync",           0); // Default OFF; user setting still takes precedence
     video.x_offset      = cfg.get_int("video.x_offset",        0); // Offset from calculated image X position
     video.y_offset      = cfg.get_int("video.y_offset",        0); // Offset from calculated image Y position
@@ -468,6 +475,13 @@ bool Config::save()
     cfg.put_int("video.stereo",             video.stereo);        // Stereo 3D output (0=off, 1=SBS, 2=SBS cross, 3=TAB)
     cfg.put_int("video.stereo_depth",       video.stereo_depth);  // Stereo separation at infinity (native px)
     cfg.put_int("video.stereo_popout",      video.stereo_popout); // Stereo pop-out limit (%)
+    cfg.put_int("video.vr.screen_distance",     video.vr_screen_distance); // VR screen distance (cm)
+    cfg.put_int("video.vr.screen_width",        video.vr_screen_width);    // VR screen width (cm)
+    cfg.put_int("video.vr.screen_height",       video.vr_screen_height);   // VR screen height vs eye level (cm)
+    cfg.put_int("video.vr.refresh",             video.vr_refresh);         // VR refresh rate (Hz)
+    cfg.put_int("video.vr.swap_eyes",           video.vr_swap_eyes);       // VR swap eyes (0/1)
+    cfg.put_int("video.vr.wheel_lock",          video.vr_wheel_lock);      // VR two-hand wheel lock (degrees)
+    cfg.put_int("video.vr.wheel_lock_one_hand", video.vr_wheel_lock_one);  // VR one-hand wheel lock (degrees)
     cfg.put_int("video.x_offset",           video.x_offset);      // X offset
     cfg.put_int("video.y_offset",           video.y_offset);      // Y offset
     // JJP Additional configuration for CRT emulation

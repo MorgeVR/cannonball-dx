@@ -130,11 +130,12 @@ void OInputs::tick()
         return false;
     };
 
-    const bool steering_axis =
+    // VR controllers supply all three analog values directly.
+    const bool steering_axis = input.vr_axes ||
         has_active_axis(device_binding_t::TARGET_STEER, 0);
-    const bool accel_axis =
+    const bool accel_axis = input.vr_axes ||
         has_active_axis(device_binding_t::TARGET_ACCEL, 1);
-    const bool brake_axis =
+    const bool brake_axis = input.vr_axes ||
         has_active_axis(device_binding_t::TARGET_BRAKE, 2);
 
     // Steering: an active axis is used directly. Keyboard/D-pad/button input

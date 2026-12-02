@@ -1,0 +1,16 @@
+// CannonBall DX - Meta Quest (Android/OpenXR) build. See docs/QUEST-VR.md.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "CannonBallDX-Quest"
+include ':app'

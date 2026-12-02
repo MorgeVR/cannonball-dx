@@ -90,6 +90,9 @@ public:
     void start_audio(bool list_devices_only = false);
     void pause_audio();
     void resume_audio();
+    // Pause/unpause only the output device (VR: system menu open, headset
+    // removed). The mixer, sound chips and music state are untouched.
+    void set_output_paused(bool paused);
     void stop_audio();
     void clear_wav();
     void load_audio(const char* filename);

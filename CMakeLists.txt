@@ -57,6 +57,12 @@ if(CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # --- Optimisation level --------------------------------------------------------
+if(ANDROID)
+    # Meta Quest (Android/OpenXR) build: see android/ and docs/QUEST-VR.md.
+    set(WITH_MARCH_NATIVE OFF CACHE BOOL "" FORCE)
+    set(INSTALL_MANPAGE OFF CACHE BOOL "" FORCE)
+    set(CB_SDL2_SOURCE_DIR "" CACHE PATH "SDL2 source tree to build for Android")
+endif()
 option(WITH_MARCH_NATIVE "Build with -march=native" ON)
 
 # --- Profiling toggles ---------------------------------------------------------
@@ -353,7 +359,18 @@ SOURCE_GROUP(src\\engine FILES ${src_engine})
 SOURCE_GROUP(src\\engine\\data FILES ${src_engine_data})
 SOURCE_GROUP(src\\engine\\audio FILES ${src_engine_audio})
 
-add_executable(cannonball-dx ${SRCS})
+if(ANDROID)
+    set(src_vr
+        "${main_cpp_base}/vr/vr.hpp"
+        "${main_cpp_base}/vr/vr_wheel.hpp"
+        "${main_cpp_base}/vr/vr_font.hpp"
+        "${main_cpp_base}/vr/vr_openxr.cpp"
+    )
+    add_library(cannonball-dx SHARED ${SRCS} ${src_vr})
+    target_compile_definitions(cannonball-dx PRIVATE CB_OPENXR=1)
+else()
+    add_executable(cannonball-dx ${SRCS})
+endif()
 
 # --- ZIP ROM support -----------------------------------------------------------
 # miniz is used only for reading ROMs directly from ZIP archives. Keep it pinned
@@ -400,7 +417,43 @@ set(_SDL2_TARGETS "")
 set(_SDL2_INCLUDE_DIRS "")
 set(_SDL2_LINK_TARGET "")
 
+if(ANDROID)
+    if(NOT CB_SDL2_SOURCE_DIR)
+        message(FATAL_ERROR "Android build: set CB_SDL2_SOURCE_DIR to an SDL2 source tree")
+    endif()
+    set(SDL_SHARED ON CACHE BOOL "" FORCE)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory("${CB_SDL2_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/SDL2" EXCLUDE_FROM_ALL)
+
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(tinyxml2_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        cannonball_tinyxml2
+        GIT_REPOSITORY https://github.com/leethomason/tinyxml2.git
+        GIT_TAG 11.0.0
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(cannonball_tinyxml2)
+
+    # mpg123 for custom MP3 music (static, ARM64 NEON decoder).
+    set(BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+    set(BUILD_LIBOUT123 OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        cannonball_mpg123
+        GIT_REPOSITORY https://github.com/libsdl-org/mpg123.git
+        GIT_TAG 20c59b07437ea6908a5b7bcb9dc43cb2833c0dcd
+        SOURCE_SUBDIR ports/cmake
+    )
+    FetchContent_MakeAvailable(cannonball_mpg123)
+
+    # OpenXR loader from the Khronos Android AAR (Gradle prefab).
+    find_package(OpenXR REQUIRED CONFIG)
+endif()
+
+if(NOT ANDROID)
 find_package(SDL2 QUIET CONFIG)
+endif()
 if(TARGET SDL2::SDL2)
     list(APPEND _SDL2_TARGETS SDL2::SDL2)
     if(WIN32 AND TARGET SDL2::SDL2main)
@@ -421,8 +474,10 @@ else()
 endif()
 
 # --- TinyXML2 for XML config I/O (replaces Boost.PropertyTree in config.cpp) ---
+if(NOT ANDROID)
 find_package(TinyXML2 QUIET)
-if(NOT TARGET TinyXML2::TinyXML2)
+endif()
+if(NOT TARGET TinyXML2::TinyXML2 AND NOT TARGET tinyxml2::tinyxml2 AND NOT TARGET tinyxml2)
     find_package(tinyxml2 QUIET) # alternate export name on some distros
 endif()
 
@@ -430,6 +485,8 @@ if(TARGET TinyXML2::TinyXML2)
     set(_TINYXML2_TARGET TinyXML2::TinyXML2)
 elseif(TARGET tinyxml2::tinyxml2)
     set(_TINYXML2_TARGET tinyxml2::tinyxml2)
+elseif(TARGET tinyxml2)
+    set(_TINYXML2_TARGET tinyxml2)
 else()
     # Fall back to pkg-config
     find_package(PkgConfig REQUIRED)
@@ -448,7 +505,14 @@ target_include_directories(cannonball-dx PRIVATE
   ${_SDL2_INCLUDE_DIRS}               # present on all platforms
 )
 
-if(NOT WIN32)
+if(ANDROID)
+  # Android system libraries, plus the OpenXR loader for the Quest.
+  target_link_libraries(cannonball-dx PRIVATE EGL GLESv3 android log)
+  if(TARGET OpenXR::headers)
+    target_link_libraries(cannonball-dx PRIVATE OpenXR::headers)
+  endif()
+  target_link_libraries(cannonball-dx PRIVATE OpenXR::openxr_loader)
+elseif(NOT WIN32)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(EGL    REQUIRED IMPORTED_TARGET egl)
   pkg_check_modules(GLESv2 REQUIRED IMPORTED_TARGET glesv2)
@@ -480,12 +544,12 @@ target_link_libraries(cannonball-dx PRIVATE
   ${_TINYXML2_TARGET}
   $<$<PLATFORM_ID:Windows>:unofficial::angle::libEGL>
   $<$<PLATFORM_ID:Windows>:unofficial::angle::libGLESv2>
-  $<$<NOT:$<PLATFORM_ID:Windows>>:PkgConfig::EGL>
-  $<$<NOT:$<PLATFORM_ID:Windows>>:PkgConfig::GLESv2>
+  $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<NOT:$<PLATFORM_ID:Android>>>:PkgConfig::EGL>
+  $<$<AND:$<NOT:$<PLATFORM_ID:Windows>>,$<NOT:$<PLATFORM_ID:Android>>>:PkgConfig::GLESv2>
 )
 
 # --- Linux: udev for joystick hotplugging ---
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND NOT ANDROID)
     find_library(UDEV_LIBRARY udev)
     if(UDEV_LIBRARY)
         target_link_libraries(cannonball-dx PRIVATE ${UDEV_LIBRARY})
@@ -497,7 +561,11 @@ if(UNIX AND NOT APPLE)
 endif()
 
 # --- Optional MPG123/MP3 support ---
-if(WITH_MP3)
+if(WITH_MP3 AND ANDROID AND TARGET libmpg123)
+    message(STATUS "mpg123 built from source, enabling MP3 playback.")
+    target_compile_definitions(cannonball-dx PRIVATE WITH_MP3)
+    target_link_libraries(cannonball-dx PRIVATE libmpg123)
+elseif(WITH_MP3)
     find_path(MPG123_INCLUDE_DIR mpg123.h)
     find_library(MPG123_LIBRARY NAMES mpg123 libmpg123)
     if(MPG123_INCLUDE_DIR AND MPG123_LIBRARY)
@@ -673,6 +741,10 @@ endif()
 find_package(OpenMP)
 if(OpenMP_CXX_FOUND)
     target_link_libraries(cannonball-dx PRIVATE OpenMP::OpenMP_CXX)
+    if(ANDROID)
+        # The NDK's libomp.so isn't packaged into the APK: link it statically.
+        target_link_options(cannonball-dx PRIVATE -static-openmp)
+    endif()
 endif()
 
 # Copy out DLLs on Windows

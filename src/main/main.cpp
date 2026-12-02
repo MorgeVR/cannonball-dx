@@ -54,6 +54,9 @@
 #include <cstdio>
 #include <algorithm>
 #include <atomic>
+#include <cctype>
+#include <string>
+#include <vector>
 
 #ifdef _WIN32
   #include <thread>
@@ -73,6 +76,14 @@ static uint32_t perf_end_frame = 0;
 #endif
 
 #include "singlecorepi.hpp" // detects if running on a single-core RaspberryPi
+#include "vr/vr.hpp"           // VR headset (Quest) support; no-op on other builds
+
+#ifdef __ANDROID__
+  #include <SDL_system.h>
+  #include <sys/stat.h>
+  #include <unistd.h>
+  #include <android/log.h>
+#endif
 
 #ifdef _WIN32
   #include <thread>
@@ -87,7 +98,7 @@ static uint32_t perf_end_frame = 0;
 // In that scenario, systemd should restart cannonball. Watchdog is there to catch code or system
 // lock-up.
 // ------------------------------------------------------------------------------------------------
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
   #include <signal.h>
   #include <sys/ioctl.h>
   #include <linux/watchdog.h>
@@ -138,7 +149,7 @@ static uint32_t perf_end_frame = 0;
 // ------------------------------------------------------------------------------------------------
 // Diagnostics - displays info on crash
 // ------------------------------------------------------------------------------------------------
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     #include <execinfo.h>
     #include <signal.h>
     #include <unistd.h>
@@ -242,8 +253,39 @@ static void quit_func(int code)
     //exit(code);
 }
 
+#ifdef __ANDROID__
+// Folder the player copies ROMs into, as they see it over USB/SideQuest.
+static std::string android_visible_rom_folder()
+{
+    std::string base = SDL_AndroidGetExternalStoragePath() ? SDL_AndroidGetExternalStoragePath() : "";
+    const size_t at = base.find("Android/data/");
+    if (at != std::string::npos) base = base.substr(at);
+    return base + "/roms";
+}
+#endif
+
 static void show_rom_load_error()
 {
+#ifdef CB_OPENXR
+    {
+        std::string folder = android_visible_rom_folder();
+        for (char& c : folder) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        vr::show_message({
+            "ROMS NOT FOUND",
+            "",
+            "COPY YOUR OWN OUTRUN REVISION B ROMS",
+            "(FOR EXAMPLE A MAME OUTRUN.ZIP) TO:",
+            "",
+            folder,
+            "",
+            "USE SIDEQUEST OR A USB CABLE, THEN START AGAIN.",
+            "",
+            "PRESS ANY BUTTON TO CLOSE",
+        });
+        return;
+    }
+#endif
+
     const char* message =
         "CannonBall DX couldn't find a complete supported OutRun ROM set.\n\n"
         "Make sure to provide the required OutRun Revision B ROM data in the configured ROM folder.\n\n"
@@ -571,7 +613,7 @@ static void tick()
 }
 
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -584,7 +626,7 @@ static void play_stats_and_watchdog_updater() {
     // and we don't want to hold up the game engine.
     // Also kicks system watchdog when compiled for Linux
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     // Open the watchdog device. Note - device name is defined in globals.hpp
     g_watchdog_fd = open(SYSTEM_WATCHDOG, O_WRONLY);
     if (g_watchdog_fd < 0) {
@@ -613,7 +655,7 @@ static void play_stats_and_watchdog_updater() {
         }
         SDL_Delay(500); // wait 0.5 seconds before next check
 
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
         // Kick the watchdog device if it's open.
         if (g_watchdog_fd >= 0) {
             if (write(g_watchdog_fd, "\0", 1) < 0) {
@@ -622,7 +664,7 @@ static void play_stats_and_watchdog_updater() {
         }
 #endif
     }
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     // Disable the watchdog on exit.
     cleanup_watchdog();
 #endif
@@ -962,6 +1004,94 @@ static int main_loop() {
 }
 
 
+// ------------------------------------------------------------------------------------------------
+// VR main loop (Quest): paced by the headset instead of the frame limiter.
+//
+// Every headset frame shows the latest game image. The game itself runs at
+// its configured rate (normally 60 fps), from the real time between headset
+// frames: at 120 Hz that is exactly one game frame per two headset frames.
+// The game pauses while the system menu is open or the headset is off.
+// ------------------------------------------------------------------------------------------------
+static int main_loop_vr()
+{
+    std::cout << "VR: running in the headset" << std::endl;
+
+    double accumulator = 0.0;
+    int renderedFrames = 0;
+    auto fpsTimer = std::chrono::steady_clock::now();
+
+    while (cannonball::state != STATE_QUIT)
+    {
+        if (!vr::begin_frame())
+        {
+            if (vr::exit_requested())
+                break;
+            // Session not running (headset off, app starting/stopping).
+            audio.set_output_paused(true);
+            process_events();
+            SDL_Delay(10);
+            continue;
+        }
+
+        vr::update_controls();
+        const bool run_game = vr::focused();
+        audio.set_output_paused(!run_game);
+
+        if (run_game)
+        {
+            const double period = 1.0 / std::max(30, config.fps);
+            accumulator += vr::frame_delta();
+            if (accumulator > 4.0 * period)      // after a stall, don't fast-forward
+                accumulator = period;
+
+            if (accumulator >= period - 0.001)
+            {
+                accumulator = std::max(0.0, accumulator - period);
+
+                tick();
+                audio.tick();
+                video.prepare_frame();
+                video.render_frame(-1);
+                if (vr::begin_image(config.s16_width, config.s16_height))
+                {
+                    video.present_frame();
+                    vr::end_image();
+                }
+                video.swap_buffers();
+                renderedFrames++;
+            }
+        }
+        else
+        {
+            process_events();
+        }
+
+        vr::end_frame();
+
+        // Engine resolution changes rebuild the GL context, which the headset
+        // session is bound to. Not supported in VR yet: keep the current one.
+        if (config.videoRestartRequired)
+        {
+            std::cout << "VR: engine resolution changes need a restart of the app." << std::endl;
+            config.video.hires_next = config.video.hires;
+            config.videoRestartRequired = false;
+        }
+
+        const auto fpsNow = std::chrono::steady_clock::now();
+        const double elapsed = std::chrono::duration<double>(fpsNow - fpsTimer).count();
+        if (elapsed >= 2.0)
+        {
+            fps_counter = static_cast<int>((renderedFrames / elapsed) + 0.5);
+            renderedFrames = 0;
+            fpsTimer = fpsNow;
+        }
+    }
+
+    audio.stop_audio();
+    return 0;
+}
+
+
 // Very (very) simple command line parser.
 // Returns true if everything is ok to proceed with launching the game engine.
 static bool parse_command_line(int argc, char* argv[]) {
@@ -1034,9 +1164,74 @@ static bool parse_command_line(int argc, char* argv[]) {
 }
 
 
+#ifdef __ANDROID__
+// SDL log output: logcat (as before) and the log file.
+static SDL_LogOutputFunction g_default_log = nullptr;
+static void* g_default_log_data = nullptr;
+static void android_log_output(void* userdata, int category, SDL_LogPriority priority, const char* message)
+{
+    std::fprintf(stderr, "%s\n", message);
+    if (g_default_log) g_default_log(g_default_log_data, category, priority, message);
+}
+
+// Run from the app's external files folder (visible over USB/SideQuest):
+//   roms/            the player's ROMs
+//   res/             data files, refreshed from the APK on every start
+//   config.xml       settings (created on first save)
+//   cannonball.log   console output, for troubleshooting
+static void android_prepare_files()
+{
+    const char* base = SDL_AndroidGetExternalStoragePath();
+    if (!base || chdir(base) != 0)
+    {
+        SDL_Log("CannonBall: no external storage path");
+        return;
+    }
+    mkdir("res", 0755);
+    mkdir("roms", 0755);
+
+    if (std::freopen("cannonball.log", "w", stdout)) std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    if (std::freopen("cannonball.log", "a", stderr)) std::setvbuf(stderr, nullptr, _IONBF, 0);
+    SDL_LogGetOutputFunction(&g_default_log, &g_default_log_data);
+    SDL_LogSetOutputFunction(android_log_output, nullptr);
+
+    // Relative paths that aren't on disk are read from the APK's assets.
+    static const char* const files[] = {
+        "res/Cannonball-Shader-Fragment-Fast.glsl",
+        "res/Cannonball-Shader-Fragment.glsl",
+        "res/Cannonball-Shader-Vertex.glsl",
+        "res/gamecontrollerdb.txt",
+        "res/tilemap.bin",
+        "res/tilepatch.bin",
+        "res/config.xml",
+        "roms/roms.txt",
+    };
+    for (const char* name : files)
+    {
+        SDL_RWops* in = SDL_RWFromFile(name, "rb");
+        if (!in)
+        {
+            SDL_Log("CannonBall: asset %s missing", name);
+            continue;
+        }
+        std::vector<char> data(static_cast<size_t>(std::max<Sint64>(0, SDL_RWsize(in))));
+        const size_t got = data.empty() ? 0 : SDL_RWread(in, data.data(), 1, data.size());
+        SDL_RWclose(in);
+        if (FILE* out = std::fopen(name, "wb"))
+        {
+            std::fwrite(data.data(), 1, got, out);
+            std::fclose(out);
+        }
+    }
+}
+#endif
+
 int main(int argc, char* argv[]) {
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     install_segv_handler();
+#endif
+#ifdef __ANDROID__
+    android_prepare_files();
 #endif
 #ifdef _WIN32
     // Keep SDL drawable pixels aligned with the monitor the window is actually
@@ -1104,7 +1299,7 @@ int main(int argc, char* argv[]) {
     // Initialize timer and video systems
     // On Linux with RPi4 in desktop environment, x11 is default but will cap full-screen to 30fps with vsync enabled.
     // Wayland allows 60fps full-screen.
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     //SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "wayland");
     //#define SDL_HINT_QTWAYLAND_WINDOW_FLAGS "StaysOnTop BypassWindowManager"
     SDL_SetHint(SDL_HINT_QTWAYLAND_WINDOW_FLAGS,
@@ -1115,6 +1310,11 @@ int main(int argc, char* argv[]) {
     }
 #endif
     SDL_SetHint(SDL_HINT_APP_NAME, "CannonBall DX");
+#ifdef __ANDROID__
+    // Quest: no USB/Bluetooth HID scanning (needs extra permissions; the
+    // headset's controllers come through OpenXR). Standard gamepads still work.
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
+#endif
     //SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "1");
     if (SDL_Init(   SDL_INIT_TIMER | SDL_INIT_VIDEO | SDL_INIT_JOYSTICK | SDL_INIT_GAMECONTROLLER |
                     SDL_INIT_HAPTIC | SDL_INIT_EVENTS) == -1) {
@@ -1185,7 +1385,7 @@ int main(int argc, char* argv[]) {
     menu->populate();
 
     // start the game threads
-#ifdef __linux__
+#if defined(__linux__) && !defined(__ANDROID__)
     register_watchdog_signal_handlers();
 #endif
     std::thread stats(play_stats_and_watchdog_updater); // Play stats file updater thread
@@ -1197,7 +1397,16 @@ int main(int argc, char* argv[]) {
     // that explicitly activate the CannonBall window.
     audio.init();
     video.focus_window();
-    const int exit_code = main_loop();
+    int exit_code = 0;
+    if (vr::init())
+    {
+        exit_code = main_loop_vr();
+        vr::shutdown();
+    }
+    else
+    {
+        exit_code = main_loop();
+    }
 
     // Wait for threads to finish
     //sound.join();

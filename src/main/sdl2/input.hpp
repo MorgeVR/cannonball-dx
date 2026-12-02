@@ -188,6 +188,12 @@ public:
     bool is_pressed(presses p);
     bool is_pressed_clear(presses p);
     bool has_pressed(presses p);
+
+    // VR controllers (Quest): press/release a logical control directly, and
+    // supply a_wheel/a_accel/a_brake as active analog axes. vr_axes is true
+    // only while the headset is driving the analog values.
+    void set_virtual_key(presses p, bool pressed) { set_key_state(p, pressed); }
+    bool vr_axes = false;
     void reset_axis_config();
     int get_axis_config(SDL_JoystickID* device = nullptr);
     void set_rumble(bool, float strength = 1.0f, int mode = 0);

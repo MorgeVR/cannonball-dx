@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<!--
+  Quest (VR) defaults. Used when the app folder has no config.xml yet; the
+  game saves a full config.xml there on exit. Anything not listed here uses
+  the normal default.
+-->
+<config>
+    <video>
+        <!-- 16:9 virtual screen, 2x engine resolution -->
+        <widescreen>1</widescreen>
+        <hires>1</hires>
+        <fps>2</fps>
+        <!-- Stereo 3D: 3 = top-and-bottom packing (full horizontal detail per eye) -->
+        <stereo>3</stereo>
+        <stereo_depth>10</stereo_depth>
+        <stereo_popout>50</stereo_popout>
+        <!-- CRT effects off -->
+        <shader_mode>0</shader_mode>
+        <shadow_mask>0</shadow_mask>
+        <crt_shape>0</crt_shape>
+        <vignette>0</vignette>
+        <noise>0</noise>
+        <warpX>0</warpX>
+        <warpY>0</warpY>
+        <desaturate>0</desaturate>
+        <desaturate_edges>0</desaturate_edges>
+        <blargg>0</blargg>
+        <!-- Virtual screen and wheel (centimetres / degrees / Hz) -->
+        <vr>
+            <screen_distance>300</screen_distance>
+            <screen_width>400</screen_width>
+            <screen_height>-15</screen_height>
+            <refresh>120</refresh>
+            <swap_eyes>0</swap_eyes>
+            <wheel_lock>90</wheel_lock>
+            <wheel_lock_one_hand>70</wheel_lock_one_hand>
+        </vr>
+    </video>
+</config>

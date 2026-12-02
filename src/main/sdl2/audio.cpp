@@ -288,6 +288,12 @@ void Audio::start_audio(bool list_devices_only)
     }
 }
 
+void Audio::set_output_paused(bool paused)
+{
+    if (sound_enabled && dev != 0 && audio_paused == 0)
+        SDL_PauseAudioDevice(dev, paused ? 1 : 0);
+}
+
 void Audio::pause_audio()
 {
     if (sound_enabled)

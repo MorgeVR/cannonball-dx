@@ -230,6 +230,11 @@ struct State {
     bool useDstRect = false; int dstX=0,dstY=0,dstW=0,dstH=0;
     bool useOverlayDstRect = false; int ovDstX=0,ovDstY=0,ovDstW=0,ovDstH=0;
 
+    // External render target (VR headset swapchain image). While set, the
+    // final pass draws into this framebuffer filling it completely, and
+    // present() does not swap the SDL window.
+    GLuint targetFbo = 0; int targetW = 0, targetH = 0;
+
     // Simple uniform cache
     std::unordered_map<std::string, GLint> ucache;
     GLuint ucache_program = 0;
@@ -637,6 +642,21 @@ inline void set_overlay_rect_pixels(int x, int y, int w, int h){
 }
 inline void clear_overlay_rect(){ G.useOverlayDstRect = false; }
 
+// -------- External render target (VR) --------
+inline void set_render_target(GLuint fbo, int w, int h){ G.targetFbo = fbo; G.targetW = w; G.targetH = h; }
+inline void clear_render_target(){ G.targetFbo = 0; G.targetW = 0; G.targetH = 0; }
+inline bool has_render_target(){ return G.targetW > 0 && G.targetH > 0; }
+
+// Final-pass framebuffer and viewport: the window's back buffer (honouring
+// the present rect), or the full external target when one is set.
+inline void bind_final_target(){
+    glBindFramebuffer(GL_FRAMEBUFFER, G.targetFbo);
+    if (has_render_target()) { glViewport(0, 0, G.targetW, G.targetH); return; }
+    int vx = 0, vy = 0, vw = G.fbW, vh = G.fbH;
+    if (G.useDstRect) { vx = G.dstX; vw = G.dstW; vh = G.dstH; vy = G.dstY; } // bottom-left origin
+    glViewport(vx, vy, vw, vh);
+}
+
 inline void draw(bool useOffscreen, bool drawOverlay) {
     // --- Pass A: draw game texture ---
     if (useOffscreen && G.fbo) {
@@ -664,13 +684,8 @@ inline void draw(bool useOffscreen, bool drawOverlay) {
         }
         glDrawArrays(GL_TRIANGLES, 0, 3);
 
-        // 2) offscreen -> backbuffer, with optional overlay multiply
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        int vx = 0, vy = 0, vw = G.fbW, vh = G.fbH;
-        if (G.useDstRect) {
-            vx = G.dstX; vw = G.dstW; vh = G.dstH; vy = 0 + G.dstY; // bottom-left origin
-        }
-        glViewport(vx, vy, vw, vh);
+        // 2) offscreen -> backbuffer (or VR target), with optional overlay multiply
+        bind_final_target();
         glUseProgram(G.program);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, G.texPass);
@@ -689,13 +704,8 @@ inline void draw(bool useOffscreen, bool drawOverlay) {
         }
         glDrawArrays(GL_TRIANGLES, 0, 3);
     } else {
-        // Single pass directly to backbuffer
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        int vx = 0, vy = 0, vw = G.fbW, vh = G.fbH;
-        if (G.useDstRect) {
-            vx = G.dstX; vw = G.dstW; vh = G.dstH; vy = 0 + G.dstY; // bottom-left origin
-        }
-        glViewport(vx, vy, vw, vh);
+        // Single pass directly to backbuffer (or VR target)
+        bind_final_target();
         glUseProgram(G.program);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, G.texGame);
@@ -770,6 +780,7 @@ inline void set_swap_interval(int interval){
 
 // Present the backbuffer (swap)
 inline void present(){
+    if (has_render_target()) return;   // VR: the headset compositor presents
     if (G.window) SDL_GL_SwapWindow(G.window);
 }
 

@@ -137,6 +137,14 @@ struct video_settings_t
     int stereo;             // Stereo 3D output: 0 = off, 1 = half SBS, 2 = half SBS cross-eye, 3 = half top/bottom
     int stereo_depth;       // Stereo separation at infinity, in native pixels (0-48)
     int stereo_popout;      // Maximum pop-out in front of the screen, % of the Ferrari's depth (0-200)
+    // VR headset (Quest) settings
+    int vr_screen_distance; // Virtual screen distance from the viewer, cm (100-1000)
+    int vr_screen_width;    // Virtual screen width, cm (50-1500)
+    int vr_screen_height;   // Screen centre height relative to eye level, cm (-200..200)
+    int vr_refresh;         // Requested headset refresh rate, Hz (72/90/120; 0 = runtime default)
+    int vr_swap_eyes;       // 1 = swap left/right eye images (troubleshooting)
+    int vr_wheel_lock;      // Two-handed wheel: degrees of rotation for full lock (30-450)
+    int vr_wheel_lock_one;  // One-handed wheel: degrees of wrist twist for full lock (20-180)
 };
 
 struct sound_settings_t

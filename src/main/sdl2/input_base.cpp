@@ -29,7 +29,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <libudev.h>
+#if !defined(__ANDROID__)
+#include <libudev.h>   // not available on Android
+#endif
 #include <fcntl.h>
 #include <unistd.h>
 #include <errno.h>
@@ -324,6 +326,10 @@ void Input::open_joy()
 
 #ifdef WIN32
             std::cout << " without SDL rumble support." << std::endl;
+#elif defined(__ANDROID__)
+            // Android: SDL rumble only (no udev/hidraw access).
+            std::cout << (SDL_GameControllerHasRumble(controller) ? " with" : " without")
+                      << " SDL rumble support." << std::endl;
 #else
             // Linux only - Check for rumble support
             if (SDL_GameControllerHasRumble(controller)) {
