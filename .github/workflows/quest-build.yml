@@ -24,12 +24,20 @@ jobs:
           gradle-version: '8.11.1'
           # SDL's source tree ships its own (unused) wrapper jar.
           validate-wrappers: false
+          cache-read-only: false
 
       - name: Build APK
         working-directory: android
         env:
           CB_VERSION_CODE: ${{ github.run_number }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        # Retry: public Maven servers occasionally rate-limit CI machines.
+        run: |
+          for attempt in 1 2 3; do
+            gradle assembleRelease --no-daemon --stacktrace && exit 0
+            echo "Build attempt $attempt failed; retrying in 60 s"
+            sleep 60
+          done
+          exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
