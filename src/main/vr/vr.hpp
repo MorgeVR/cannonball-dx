@@ -64,6 +64,10 @@ namespace vr
     // Show the steering wheel while the VR settings page is open, so its
     // position can be adjusted by eye. Call every menu frame.
     void set_wheel_preview(bool on);
+
+    // Arcade cabinet model state for the menu: "" when ready to use,
+    // otherwise a short reason ("LOADING", "NO MODEL", "ERROR").
+    std::string cabinet_state();
 #else
     inline bool init() { return false; }
     inline void shutdown() {}
@@ -79,5 +83,6 @@ namespace vr
     inline bool active() { return false; }
     inline void apply_settings() {}
     inline void set_wheel_preview(bool) {}
+    inline std::string cabinet_state() { return "NO MODEL"; }
 #endif
 }

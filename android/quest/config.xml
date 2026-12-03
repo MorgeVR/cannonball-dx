@@ -39,6 +39,9 @@
             <wheel_height>-32</wheel_height>
             <wheel_size>36</wheel_size>
             <wheel_tilt>25</wheel_tilt>
+            <view>0</view>
+            <seat_height>0</seat_height>
+            <seat_forward>0</seat_forward>
         </vr>
     </video>
 </config>

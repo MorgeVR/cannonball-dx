@@ -48,21 +48,49 @@ the wheel stays where it was and follows your movement from there. You can
 let go with one hand, or swap hands, without the steering jumping.
 Released, the wheel returns to the centre.
 
+## Arcade cabinet view
+
+You can sit in a 3D OutRun Deluxe sit-down cabinet: the game plays on the
+cabinet's own monitor (still in 3D), and the cabinet's steering wheel turns
+with yours. The cabinet model is not included with the game. It is a free
+fan-made model you download yourself:
+
+1. Open [OutRun Deluxe Type on 3D Warehouse](https://3dwarehouse.sketchup.com/model/1c4609bc-4f32-4b63-bb1d-83d9770686f3/OutRun-Deluxe-Type)
+   (a free Trimble account is needed to download).
+2. Click **Download** and choose the **Collada** (.dae) option, which comes as a zip.
+3. Copy the zip, unchanged, into the app folder on the Quest
+   (`Android/data/com.morgevr.cannonballdx/files/`). Any file name is fine.
+4. Start the game, open **Video → VR SETTINGS** and set **VIEW** to
+   **CABINET**.
+
+The first start after adding the zip converts the model (a few seconds; the
+row shows `VIEW CABINET - LOADING` meanwhile). The result is kept as
+`cabinet.cache`, so later starts are quick. Delete the zip to remove the
+cabinet.
+
+You start in the driver's seat, at the position of your head when the game
+starts. Sit down before starting, or hold the Meta button to recentre. Use
+**SEAT HEIGHT** and **SEAT FORWARD** in VR SETTINGS to fine-tune where you
+sit. If the cabinet is not smooth, try a lower refresh rate (90 Hz).
+
 ## Settings
 
-In the headset, open the menu and go to **Video → VR SETTINGS**: screen
-distance, size and height, swap eyes, refresh rate, and the wheel's
-visibility, position, size, tilt and turn amounts. Push the stick left/right
-(or press A) to change a value; changes apply at once and are saved. The wheel
-stays visible on this page so you can place it. The same settings are in
-`config.xml`:
+In the headset, open the menu and go to **Video → VR SETTINGS**: view
+(screen or arcade cabinet), seat position, screen distance, size and height,
+swap eyes, refresh rate, and the wheel's visibility, position, size, tilt and
+turn amounts. Push the stick left/right (or press A) to change a value;
+changes apply at once and are saved. The wheel stays visible on this page so
+you can place it.
 
 The 3D depth and pop-out are in the menu under Settings > Video >
-Video Enhancements, as on the PC. Screen and wheel settings are in
-`config.xml` in the app folder (created when you first leave the game):
+Video Enhancements, as on the PC. All VR settings are also in `config.xml`
+in the app folder:
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
+| `video.vr.view` | 0 | 0 = big screen, 1 = arcade cabinet (see below) |
+| `video.vr.seat_height` | 0 | Cabinet view: raise (+) or lower (-) your eyes in the seat, cm |
+| `video.vr.seat_forward` | 0 | Cabinet view: move your eyes forward (+) or back (-), cm |
 | `video.vr.screen_distance` | 300 | Screen distance, cm |
 | `video.vr.screen_width` | 400 | Screen width, cm |
 | `video.vr.screen_height` | -15 | Screen centre height relative to eye level, cm |

@@ -198,7 +198,10 @@ protected:
     std::vector<std::string> menu_vr;
 
     static constexpr const char* VR_SETTINGS_ENTRY = "VR SETTINGS";
-    static constexpr int VR_ROWS = 12;   // adjustable rows, then RESET, BACK
+    // Adjustable rows of the VR page, in order; then RESET and BACK.
+    enum VrRow { VR_VIEW, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_SCREEN_DISTANCE, VR_SCREEN_SIZE,
+                 VR_SCREEN_HEIGHT, VR_SWAP_EYES, VR_REFRESH, VR_SHOW_WHEEL, VR_WHEEL_DISTANCE,
+                 VR_WHEEL_HEIGHT, VR_WHEEL_SIZE, VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_ROWS };
 
     static std::string vr_metres(int cm)
     {
@@ -208,23 +211,43 @@ protected:
         return std::string(cm < 0 ? "-" : "") + std::to_string(a / 100) + "." + frac + "M";
     }
 
-    void populate_vr_settings()
+    static std::string vr_view_text()
+    {
+        if (!config.video.vr_view) return "VIEW SCREEN";
+        const std::string state = vr::cabinet_state();
+        return state.empty() ? "VIEW CABINET" : "VIEW CABINET - " + state;
+    }
+
+    std::string vr_row_text(int row) const
     {
         const auto& v = config.video;
         auto on_off = [](int b) { return std::string(b ? "ON" : "OFF"); };
+        auto cm = [](int x) { return std::to_string(x) + "CM"; };
+        switch (row)
+        {
+            case VR_VIEW:            return vr_view_text();
+            case VR_SEAT_HEIGHT:     return "SEAT HEIGHT " + cm(v.vr_seat_height);
+            case VR_SEAT_FORWARD:    return "SEAT FORWARD " + cm(v.vr_seat_forward);
+            case VR_SCREEN_DISTANCE: return "SCREEN DISTANCE " + vr_metres(v.vr_screen_distance);
+            case VR_SCREEN_SIZE:     return "SCREEN SIZE " + vr_metres(v.vr_screen_width);
+            case VR_SCREEN_HEIGHT:   return "SCREEN HEIGHT " + vr_metres(v.vr_screen_height);
+            case VR_SWAP_EYES:       return "SWAP EYES " + on_off(v.vr_swap_eyes);
+            case VR_REFRESH:         return "REFRESH RATE " + std::to_string(v.vr_refresh) + "HZ";
+            case VR_SHOW_WHEEL:      return "SHOW WHEEL " + on_off(v.vr_wheel_show);
+            case VR_WHEEL_DISTANCE:  return "WHEEL DISTANCE " + cm(v.vr_wheel_distance);
+            case VR_WHEEL_HEIGHT:    return "WHEEL HEIGHT " + cm(v.vr_wheel_height);
+            case VR_WHEEL_SIZE:      return "WHEEL SIZE " + cm(v.vr_wheel_size);
+            case VR_WHEEL_TILT:      return "WHEEL TILT " + std::to_string(v.vr_wheel_tilt) + " DEG";
+            case VR_TURN_TWO:        return "TURN 2 HANDS " + std::to_string(v.vr_wheel_lock) + " DEG";
+            case VR_TURN_ONE:        return "TURN 1 HAND " + std::to_string(v.vr_wheel_lock_one) + " DEG";
+            default:                 return "";
+        }
+    }
+
+    void populate_vr_settings()
+    {
         menu_vr.clear();
-        menu_vr.push_back("SCREEN DISTANCE " + vr_metres(v.vr_screen_distance));
-        menu_vr.push_back("SCREEN SIZE " + vr_metres(v.vr_screen_width));
-        menu_vr.push_back("SCREEN HEIGHT " + vr_metres(v.vr_screen_height));
-        menu_vr.push_back("SWAP EYES " + on_off(v.vr_swap_eyes));
-        menu_vr.push_back("REFRESH RATE " + std::to_string(v.vr_refresh) + "HZ");
-        menu_vr.push_back("SHOW WHEEL " + on_off(v.vr_wheel_show));
-        menu_vr.push_back("WHEEL DISTANCE " + std::to_string(v.vr_wheel_distance) + "CM");
-        menu_vr.push_back("WHEEL HEIGHT " + std::to_string(v.vr_wheel_height) + "CM");
-        menu_vr.push_back("WHEEL SIZE " + std::to_string(v.vr_wheel_size) + "CM");
-        menu_vr.push_back("WHEEL TILT " + std::to_string(v.vr_wheel_tilt) + " DEG");
-        menu_vr.push_back("TURN 2 HANDS " + std::to_string(v.vr_wheel_lock) + " DEG");
-        menu_vr.push_back("TURN 1 HAND " + std::to_string(v.vr_wheel_lock_one) + " DEG");
+        for (int r = 0; r < VR_ROWS; ++r) menu_vr.push_back(vr_row_text(r));
         menu_vr.push_back("RESET TO DEFAULTS");
         menu_vr.push_back(ENTRY_BACK);
     }
@@ -239,11 +262,14 @@ protected:
         auto& v = config.video;
         switch (row)
         {
-            case 0:  vr_step(v.vr_screen_distance, direction, 25, 100, 1000); break;
-            case 1:  vr_step(v.vr_screen_width,    direction, 25, 50, 1500); break;
-            case 2:  vr_step(v.vr_screen_height,   direction, 5, -200, 200); break;
-            case 3:  v.vr_swap_eyes ^= 1; break;
-            case 4:
+            case VR_VIEW:            v.vr_view ^= 1; break;
+            case VR_SEAT_HEIGHT:     vr_step(v.vr_seat_height,     direction, 2, -60, 60); break;
+            case VR_SEAT_FORWARD:    vr_step(v.vr_seat_forward,    direction, 2, -60, 60); break;
+            case VR_SCREEN_DISTANCE: vr_step(v.vr_screen_distance, direction, 25, 100, 1000); break;
+            case VR_SCREEN_SIZE:     vr_step(v.vr_screen_width,    direction, 25, 50, 1500); break;
+            case VR_SCREEN_HEIGHT:   vr_step(v.vr_screen_height,   direction, 5, -200, 200); break;
+            case VR_SWAP_EYES:       v.vr_swap_eyes ^= 1; break;
+            case VR_REFRESH:
             {
                 static const int rates[] = { 72, 80, 90, 120 };
                 int i = 0;
@@ -253,13 +279,13 @@ protected:
                 v.vr_refresh = rates[i];
                 break;
             }
-            case 5:  v.vr_wheel_show ^= 1; break;
-            case 6:  vr_step(v.vr_wheel_distance, direction, 2, 15, 100); break;
-            case 7:  vr_step(v.vr_wheel_height,   direction, 2, -100, 20); break;
-            case 8:  vr_step(v.vr_wheel_size,     direction, 2, 20, 60); break;
-            case 9:  vr_step(v.vr_wheel_tilt,     direction, 5, 0, 60); break;
-            case 10: vr_step(v.vr_wheel_lock,     direction, 10, 30, 450); break;
-            case 11: vr_step(v.vr_wheel_lock_one, direction, 5, 20, 180); break;
+            case VR_SHOW_WHEEL:      v.vr_wheel_show ^= 1; break;
+            case VR_WHEEL_DISTANCE:  vr_step(v.vr_wheel_distance, direction, 2, 15, 100); break;
+            case VR_WHEEL_HEIGHT:    vr_step(v.vr_wheel_height,   direction, 2, -100, 20); break;
+            case VR_WHEEL_SIZE:      vr_step(v.vr_wheel_size,     direction, 2, 20, 60); break;
+            case VR_WHEEL_TILT:      vr_step(v.vr_wheel_tilt,     direction, 5, 0, 60); break;
+            case VR_TURN_TWO:        vr_step(v.vr_wheel_lock,     direction, 10, 30, 450); break;
+            case VR_TURN_ONE:        vr_step(v.vr_wheel_lock_one, direction, 5, 20, 180); break;
             default: return false;
         }
         vr::apply_settings();
@@ -272,6 +298,7 @@ protected:
     void reset_vr_settings()
     {
         auto& v = config.video;
+        v.vr_seat_height = 0; v.vr_seat_forward = 0;      // the view itself is kept
         v.vr_screen_distance = 300; v.vr_screen_width = 400; v.vr_screen_height = -15;
         v.vr_swap_eyes = 0; v.vr_refresh = 120;
         v.vr_wheel_show = 1; v.vr_wheel_distance = 42; v.vr_wheel_height = -32;
@@ -1157,6 +1184,7 @@ protected:
 
         if (menu_selected == &menu_vr)
         {
+            if (!menu_vr.empty()) menu_vr[VR_VIEW] = vr_view_text();   // loading state changes
             int direction = 0;
             if (input.has_pressed(Input::RIGHT))
                 direction = 1;

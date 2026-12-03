@@ -365,9 +365,21 @@ if(ANDROID)
         "${main_cpp_base}/vr/vr_wheel.hpp"
         "${main_cpp_base}/vr/vr_font.hpp"
         "${main_cpp_base}/vr/vr_openxr.cpp"
+        "${main_cpp_base}/vr/vr_scene.hpp"
+        "${main_cpp_base}/vr/vr_scene.cpp"
+        "${main_cpp_base}/vr/cabinet.hpp"
+        "${main_cpp_base}/vr/cabinet.cpp"
     )
     add_library(cannonball-dx SHARED ${SRCS} ${src_vr})
     target_compile_definitions(cannonball-dx PRIVATE CB_OPENXR=1)
+    # stb_image (public domain) decodes the VR cabinet model's textures.
+    FetchContent_Declare(
+        cannonball_stb
+        GIT_REPOSITORY https://github.com/nothings/stb.git
+        GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799
+    )
+    FetchContent_MakeAvailable(cannonball_stb)
+    target_include_directories(cannonball-dx PRIVATE "${cannonball_stb_SOURCE_DIR}")
 else()
     add_executable(cannonball-dx ${SRCS})
 endif()

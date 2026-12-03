@@ -16,7 +16,8 @@
 #include <EGL/egl.h>
 #include <SDL.h>
 #include <SDL_system.h>
-#include <SDL_opengles2.h>
+#include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 
 #define XR_USE_PLATFORM_ANDROID
 #define XR_USE_GRAPHICS_API_OPENGL_ES
@@ -32,6 +33,7 @@
 #include "vr/vr.hpp"
 #include "vr/vr_wheel.hpp"
 #include "vr/vr_font.hpp"
+#include "vr/vr_scene.hpp"
 #include "main.hpp"
 #include "frontend/config.hpp"
 #include "sdl2/input.hpp"
@@ -116,6 +118,23 @@ namespace
         int wheel_w = 0, wheel_h = 0;
         bool wheel_tried = false;
         bool wheel_preview = false;
+
+        // Cabinet view: one swapchain per eye, rendered by us, shown as a
+        // projection layer. The game frame goes into our own texture.
+        struct Eye
+        {
+            XrSwapchain swapchain = XR_NULL_HANDLE;
+            std::vector<XrSwapchainImageOpenGLESKHR> images;
+            std::vector<GLuint> fbos;
+        } eyes[2];
+        int eye_w = 0, eye_h = 0;
+        int64_t eye_format = 0;
+        GLuint eye_depth = 0;
+        bool eye_msaa = false;
+        bool eyes_failed = false;
+        GLuint game_fbo = 0, game_tex = 0;
+        int game_w = 0, game_h = 0;
+        bool game_in_texture = false;   // this frame's game image went to game_tex
 
         // Frame timing
         XrFrameState frame_state{ XR_TYPE_FRAME_STATE };
@@ -297,24 +316,28 @@ namespace
         ctx.image_ready = false;
     }
 
-    bool create_swapchain(int width, int height)
+    // The game's pixels (and the cabinet's textures) are gamma encoded. An
+    // sRGB swapchain with sRGB encoding switched off for our writes stores
+    // them unchanged, which the compositor then reads correctly. Without
+    // write control, a plain RGBA8 swapchain is the closest match.
+    int64_t choose_format()
     {
-        destroy_swapchain();
-
         uint32_t count = 0;
         xrEnumerateSwapchainFormats(ctx.session, 0, &count, nullptr);
         std::vector<int64_t> formats(count);
         xrEnumerateSwapchainFormats(ctx.session, count, &count, formats.data());
         auto offered = [&](int64_t f) { return std::find(formats.begin(), formats.end(), f) != formats.end(); };
+        if (ctx.srgb_write_control && offered(GL_SRGB8_ALPHA8)) return GL_SRGB8_ALPHA8;
+        if (offered(GL_RGBA8))                                   return GL_RGBA8;
+        return formats.empty() ? 0 : formats[0];
+    }
 
-        // The game's pixels are gamma encoded. An sRGB swapchain with sRGB
-        // encoding switched off for our writes stores them unchanged, which
-        // the compositor then reads correctly. Without write control, a
-        // plain RGBA8 swapchain is the closest match.
-        if (ctx.srgb_write_control && offered(GL_SRGB8_ALPHA8)) ctx.sw_format = GL_SRGB8_ALPHA8;
-        else if (offered(GL_RGBA8))                              ctx.sw_format = GL_RGBA8;
-        else if (!formats.empty())                               ctx.sw_format = formats[0];
-        else return false;
+    bool create_swapchain(int width, int height)
+    {
+        destroy_swapchain();
+
+        ctx.sw_format = choose_format();
+        if (!ctx.sw_format) return false;
 
         XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
         sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
@@ -669,6 +692,304 @@ namespace
     }
 
     // ------------------------------------------------------------------------
+    // Cabinet view
+    // ------------------------------------------------------------------------
+    PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC p_fb_tex_ms = nullptr;
+    PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC p_rb_storage_ms = nullptr;
+
+    // A GL extension is offered by the current context.
+    bool has_gl_ext(const char* name)
+    {
+        GLint n = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+        for (GLint i = 0; i < n; ++i)
+        {
+            const char* e = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+            if (e && std::strcmp(e, name) == 0) return true;
+        }
+        return false;
+    }
+
+    void destroy_eyes()
+    {
+        for (auto& e : ctx.eyes)
+        {
+            if (!e.fbos.empty()) glDeleteFramebuffers(static_cast<GLsizei>(e.fbos.size()), e.fbos.data());
+            e.fbos.clear();
+            e.images.clear();
+            if (e.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(e.swapchain);
+            e.swapchain = XR_NULL_HANDLE;
+        }
+        if (ctx.eye_depth) glDeleteRenderbuffers(1, &ctx.eye_depth);
+        ctx.eye_depth = 0;
+        ctx.eye_w = ctx.eye_h = 0;
+    }
+
+    bool create_eyes()
+    {
+        destroy_eyes();
+        uint32_t n = 0;
+        xrEnumerateViewConfigurationViews(ctx.instance, ctx.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 0, &n, nullptr);
+        std::vector<XrViewConfigurationView> views(n, { XR_TYPE_VIEW_CONFIGURATION_VIEW });
+        xrEnumerateViewConfigurationViews(ctx.instance, ctx.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, n, &n, views.data());
+        if (n < 2) return false;
+        ctx.eye_w = static_cast<int>(views[0].recommendedImageRectWidth);
+        ctx.eye_h = static_cast<int>(views[0].recommendedImageRectHeight);
+        ctx.eye_format = choose_format();
+        if (!ctx.eye_format || ctx.eye_w <= 0 || ctx.eye_h <= 0) return false;
+
+        // 4x MSAA resolved on tile, if the driver offers it (Quest does).
+        if (!p_fb_tex_ms && has_gl_ext("GL_EXT_multisampled_render_to_texture"))
+        {
+            p_fb_tex_ms = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(
+                eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
+            p_rb_storage_ms = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(
+                eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
+        }
+        ctx.eye_msaa = p_fb_tex_ms && p_rb_storage_ms;
+
+        glGenRenderbuffers(1, &ctx.eye_depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, ctx.eye_depth);
+        if (ctx.eye_msaa) p_rb_storage_ms(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, ctx.eye_w, ctx.eye_h);
+        else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, ctx.eye_w, ctx.eye_h);
+        glBindRenderbuffer(GL_RENDERBUFFER, 0);
+
+        for (auto& e : ctx.eyes)
+        {
+            XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
+            sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+            sci.format = ctx.eye_format;
+            sci.sampleCount = 1;
+            sci.width = static_cast<uint32_t>(ctx.eye_w);
+            sci.height = static_cast<uint32_t>(ctx.eye_h);
+            sci.faceCount = 1;
+            sci.arraySize = 1;
+            sci.mipCount = 1;
+            if (!ok(xrCreateSwapchain(ctx.session, &sci, &e.swapchain), "eye swapchain")) return false;
+            uint32_t count = 0;
+            xrEnumerateSwapchainImages(e.swapchain, 0, &count, nullptr);
+            e.images.assign(count, { XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR });
+            xrEnumerateSwapchainImages(e.swapchain, count, &count,
+                                       reinterpret_cast<XrSwapchainImageBaseHeader*>(e.images.data()));
+            e.fbos.assign(count, 0);
+            glGenFramebuffers(static_cast<GLsizei>(count), e.fbos.data());
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                glBindFramebuffer(GL_FRAMEBUFFER, e.fbos[i]);
+                if (ctx.eye_msaa)
+                    p_fb_tex_ms(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.images[i].image, 0, 4);
+                else
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.images[i].image, 0);
+                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, ctx.eye_depth);
+                if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+                {
+                    SDL_Log("VR: eye framebuffer incomplete");
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                    return false;
+                }
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+        SDL_Log("VR: eye images %dx%d%s", ctx.eye_w, ctx.eye_h, ctx.eye_msaa ? ", 4x MSAA" : "");
+        return true;
+    }
+
+    void destroy_game_texture()
+    {
+        if (ctx.game_fbo) glDeleteFramebuffers(1, &ctx.game_fbo);
+        if (ctx.game_tex) glDeleteTextures(1, &ctx.game_tex);
+        ctx.game_fbo = ctx.game_tex = 0;
+        ctx.game_w = ctx.game_h = 0;
+    }
+
+    bool create_game_texture(int w, int h)
+    {
+        destroy_game_texture();
+        GLint prev = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+        glGenTextures(1, &ctx.game_tex);
+        glBindTexture(GL_TEXTURE_2D, ctx.game_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
+        glGenFramebuffers(1, &ctx.game_fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, ctx.game_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ctx.game_tex, 0);
+        glClearColor(0, 0, 0, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (!complete) { destroy_game_texture(); return false; }
+        ctx.game_w = w;
+        ctx.game_h = h;
+        return true;
+    }
+
+    // The cabinet view is chosen and the cabinet is loaded and on the GPU.
+    bool cabinet_view()
+    {
+        if (config.video.vr_view != 1 || ctx.eyes_failed) return false;
+        return scene::ready_to_draw();
+    }
+
+    // Part of the packed stereo image that one eye sees, in texture units
+    // (u, v, width, height; GL origin bottom left).
+    void eye_rect(int eye, float out[4])
+    {
+        if (config.video.vr_swap_eyes) eye = 1 - eye;
+        out[0] = 0; out[1] = 0; out[2] = 1; out[3] = 1;
+        switch (config.video.stereo)
+        {
+            case 1: out[0] = eye ? 0.5f : 0.0f; out[2] = 0.5f; break;   // side by side
+            case 2: out[0] = eye ? 0.0f : 0.5f; out[2] = 0.5f; break;   // cross-eye
+            case 3: out[1] = eye ? 0.0f : 0.5f; out[3] = 0.5f; break;   // top and bottom, left on top
+            default: break;
+        }
+    }
+
+    // Column-major projection from an OpenXR field of view.
+    void projection(const XrFovf& fov, float nearz, float farz, float* m)
+    {
+        const float l = std::tan(fov.angleLeft), r = std::tan(fov.angleRight);
+        const float u = std::tan(fov.angleUp), d = std::tan(fov.angleDown);
+        std::memset(m, 0, 16 * sizeof(float));
+        m[0] = 2.0f / (r - l);
+        m[5] = 2.0f / (u - d);
+        m[8] = (r + l) / (r - l);
+        m[9] = (u + d) / (u - d);
+        m[10] = -(farz + nearz) / (farz - nearz);
+        m[11] = -1.0f;
+        m[14] = -2.0f * farz * nearz / (farz - nearz);
+    }
+
+    // Column-major view matrix (inverse of the eye pose).
+    void view_matrix(const XrPosef& pose, float* m)
+    {
+        const float x = pose.orientation.x, y = pose.orientation.y, z = pose.orientation.z, w = pose.orientation.w;
+        // Rotation matrix of the pose, rows r0..r2.
+        const float R[9] = { 1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w),
+                             2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                             2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y) };
+        const float* t = &pose.position.x;
+        // View = transpose(R), translation -transpose(R) t. Column-major: m[col*4+row].
+        for (int row = 0; row < 3; ++row)
+            for (int col = 0; col < 3; ++col) m[col * 4 + row] = R[col * 3 + row];
+        for (int row = 0; row < 3; ++row)
+            m[12 + row] = -(R[0 * 3 + row] * t[0] + R[1 * 3 + row] * t[1] + R[2 * 3 + row] * t[2]);
+        m[3] = m[7] = m[11] = 0;
+        m[15] = 1;
+    }
+
+    void mat_mul(const float* a, const float* b, float* out)
+    {
+        float r[16];
+        for (int c = 0; c < 4; ++c)
+            for (int row = 0; row < 4; ++row)
+            {
+                float s = 0;
+                for (int k = 0; k < 4; ++k) s += a[k * 4 + row] * b[c * 4 + k];
+                r[c * 4 + row] = s;
+            }
+        std::memcpy(out, r, sizeof(r));
+    }
+
+    // Render both eyes and submit them as a projection layer.
+    bool submit_cabinet()
+    {
+        if (ctx.eye_w == 0 && !create_eyes())
+        {
+            SDL_Log("VR: cabinet view unavailable (eye images)");
+            destroy_eyes();
+            ctx.eyes_failed = true;
+            return false;
+        }
+
+        XrViewLocateInfo li{ XR_TYPE_VIEW_LOCATE_INFO };
+        li.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        li.displayTime = ctx.frame_state.predictedDisplayTime;
+        li.space = ctx.local;
+        XrViewState vs{ XR_TYPE_VIEW_STATE };
+        XrView views[2] = { { XR_TYPE_VIEW }, { XR_TYPE_VIEW } };
+        uint32_t nviews = 0;
+        if (XR_FAILED(xrLocateViews(ctx.session, &li, &vs, 2, &nviews, views)) || nviews < 2 ||
+            !(vs.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) ||
+            !(vs.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT))
+            return false;
+
+        // Cabinet placement: its eye point is the tracking origin (where the
+        // head was when the view was last recentred), moved by the seat settings.
+        float model[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+        model[13] = -config.video.vr_seat_height / 100.0f;
+        model[14] = config.video.vr_seat_forward / 100.0f;
+
+        const float crop = ctx.frame_w > 320 && config.video.widescreen ? 320.0f / ctx.frame_w : 1.0f;
+        XrCompositionLayerProjectionView pv[2];
+        for (int eye = 0; eye < 2; ++eye)
+        {
+            auto& e = ctx.eyes[eye];
+            uint32_t idx = 0;
+            XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
+            if (!ok(xrAcquireSwapchainImage(e.swapchain, &ai, &idx), "acquire eye")) return false;
+            XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
+            wi.timeout = XR_INFINITE_DURATION;
+            xrWaitSwapchainImage(e.swapchain, &wi);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, e.fbos[idx]);
+            if (ctx.eye_format == GL_SRGB8_ALPHA8) glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+            glViewport(0, 0, ctx.eye_w, ctx.eye_h);
+            glDisable(GL_SCISSOR_TEST);
+            glClearColor(0.01f, 0.01f, 0.015f, 1.0f);
+            glClearDepthf(1.0f);
+            glDepthMask(GL_TRUE);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+            scene::DrawParams dp;
+            float proj[16], view[16];
+            projection(views[eye].fov, 0.03f, 50.0f, proj);
+            view_matrix(views[eye].pose, view);
+            mat_mul(proj, view, dp.view_proj);
+            std::memcpy(dp.model, model, sizeof(model));
+            dp.game_tex = ctx.game_tex;
+            eye_rect(eye, dp.eye_rect);
+            dp.crop = crop;
+            dp.wheel_degrees = -ctx.wheel.steering() * static_cast<float>(config.video.vr_wheel_lock);
+            scene::draw(dp);
+
+            // Depth is not needed after the frame: let the tiler skip storing it.
+            const GLenum discard = GL_DEPTH_ATTACHMENT;
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &discard);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+            XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+            xrReleaseSwapchainImage(e.swapchain, &ri);
+
+            pv[eye] = { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW };
+            pv[eye].pose = views[eye].pose;
+            pv[eye].fov = views[eye].fov;
+            pv[eye].subImage.swapchain = e.swapchain;
+            pv[eye].subImage.imageRect = { { 0, 0 }, { ctx.eye_w, ctx.eye_h } };
+            pv[eye].subImage.imageArrayIndex = 0;
+        }
+
+        XrCompositionLayerProjection layer{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
+        layer.space = ctx.local;
+        layer.viewCount = 2;
+        layer.views = pv;
+        const XrCompositionLayerBaseHeader* layers[1] = { reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer) };
+        XrFrameEndInfo fe{ XR_TYPE_FRAME_END_INFO };
+        fe.displayTime = ctx.frame_state.predictedDisplayTime;
+        fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
+        fe.layerCount = 1;
+        fe.layers = layers;
+        ok(xrEndFrame(ctx.session, &fe), "xrEndFrame");
+        ctx.frame_begun = false;
+        return true;
+    }
+
+    // ------------------------------------------------------------------------
     // Virtual screen layers
     // ------------------------------------------------------------------------
     XrCompositionLayerQuad make_quad(XrEyeVisibility eye, const XrRect2Di& rect, float aspect)
@@ -762,6 +1083,9 @@ namespace
             ctx.image_acquired = false;
         }
         destroy_swapchain();
+        destroy_eyes();
+        destroy_game_texture();
+        scene::destroy_gl();
         if (ctx.wheel_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(ctx.wheel_swapchain);
         ctx.wheel_swapchain = XR_NULL_HANDLE;
         for (Hand& h : ctx.hands)
@@ -874,6 +1198,7 @@ bool init()
     ws.lock_two_hand = static_cast<float>(config.video.vr_wheel_lock);
     ws.lock_one_hand = static_cast<float>(config.video.vr_wheel_lock_one);
     ctx.wheel = Wheel(ws);
+    scene::start_loading();   // cabinet model, if the player has added one
     SDL_Log("VR: OpenXR session created");
     return true;
 }
@@ -910,6 +1235,17 @@ void apply_settings()
 }
 
 void set_wheel_preview(bool on) { ctx.wheel_preview = on; }
+
+std::string cabinet_state()
+{
+    switch (scene::status())
+    {
+        case scene::READY:   return ctx.eyes_failed ? "ERROR" : "";
+        case scene::LOADING: return "LOADING";
+        case scene::FAILED:  return "ERROR";
+        default:             return "NO MODEL";
+    }
+}
 
 bool exit_requested() { return ctx.exit_requested; }
 
@@ -971,6 +1307,20 @@ bool begin_image(int frame_width, int frame_height)
 {
     if (!ctx.frame_begun || frame_width <= 0 || frame_height <= 0) return false;
 
+    if (cabinet_view())
+    {
+        // Game frame into our own texture, drawn on the cabinet's monitor.
+        int w = frame_width * 2, h = frame_height * 2;
+        if (w > 4096 || h > 4096) { w = frame_width; h = frame_height; }
+        if ((w != ctx.game_w || h != ctx.game_h) && !create_game_texture(w, h)) return false;
+        ctx.frame_w = frame_width;
+        ctx.frame_h = frame_height;
+        glBindFramebuffer(GL_FRAMEBUFFER, ctx.game_fbo);
+        vr_bridge::set_render_target(ctx.game_fbo, ctx.game_w, ctx.game_h);
+        ctx.game_in_texture = true;
+        return true;
+    }
+
     // Twice the game frame's resolution, so the compositor's filtering on
     // the large screen stays crisp. Recreated only if the frame size changes.
     int w = frame_width * 2, h = frame_height * 2;
@@ -1002,6 +1352,7 @@ void end_image()
 {
     vr_bridge::clear_render_target();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (ctx.game_in_texture) { ctx.game_in_texture = false; return; }
     if (!ctx.image_acquired) return;
     XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     ok(xrReleaseSwapchainImage(ctx.swapchain, &ri), "release image");
@@ -1012,6 +1363,8 @@ void end_image()
 void end_frame()
 {
     if (!ctx.frame_begun) return;
+    if (ctx.frame_state.shouldRender && cabinet_view() && ctx.game_tex && submit_cabinet())
+        return;
     if (!ctx.wheel_tried && ctx.swapchain != XR_NULL_HANDLE)
         load_wheel();   // after the screen swapchain, so it can match its colour format
 

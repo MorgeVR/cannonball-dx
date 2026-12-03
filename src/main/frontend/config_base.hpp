@@ -150,6 +150,9 @@ struct video_settings_t
     int vr_wheel_height;    // Wheel centre height relative to eye level, cm (-100..20)
     int vr_wheel_size;      // Wheel diameter, cm (20-60)
     int vr_wheel_tilt;      // Wheel tilt back from vertical, degrees (0-60)
+    int vr_view = 0;             // VR: 0 = big screen, 1 = arcade cabinet
+    int vr_seat_height = 0;      // VR cabinet: eye height adjustment (cm)
+    int vr_seat_forward = 0;     // VR cabinet: eye forward adjustment (cm)
 };
 
 struct sound_settings_t
