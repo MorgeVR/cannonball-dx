@@ -111,6 +111,11 @@ namespace
         bool srgb_write_control = false;
         int frame_w = 0, frame_h = 0;   // game frame the image holds
 
+        // Steering wheel image (static swapchain, loaded once)
+        XrSwapchain wheel_swapchain = XR_NULL_HANDLE;
+        int wheel_w = 0, wheel_h = 0;
+        bool wheel_tried = false;
+
         // Frame timing
         XrFrameState frame_state{ XR_TYPE_FRAME_STATE };
         bool frame_begun = false;
@@ -550,6 +555,116 @@ namespace
     }
 
     // ------------------------------------------------------------------------
+    // Steering wheel
+    //
+    // A cut-out photo of a wheel (32-bit BMP with alpha) shown as its own
+    // layer, tilted like a real wheel and turned by the steering. The player
+    // can replace it with "wheel.bmp" in the app folder; otherwise the
+    // bundled res/vr_wheel.bmp is used.
+    // ------------------------------------------------------------------------
+    Quat quat_mul(const Quat& a, const Quat& b)
+    {
+        return { a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+                 a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+                 a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+                 a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z };
+    }
+
+    void load_wheel()
+    {
+        ctx.wheel_tried = true;
+        SDL_Surface* loaded = SDL_LoadBMP("wheel.bmp");
+        if (loaded) SDL_Log("VR: using wheel.bmp from the app folder");
+        else        loaded = SDL_LoadBMP("res/vr_wheel.bmp");
+        if (!loaded)
+        {
+            SDL_Log("VR: no wheel image (%s)", SDL_GetError());
+            return;
+        }
+        // Bytes R,G,B,A in memory, as GL_RGBA/GL_UNSIGNED_BYTE expects.
+        SDL_Surface* img = SDL_ConvertSurfaceFormat(loaded, SDL_PIXELFORMAT_ABGR8888, 0);
+        SDL_FreeSurface(loaded);
+        if (!img) return;
+
+        const int w = img->w, h = img->h;
+        XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
+        sci.createFlags = XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
+        sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
+        sci.format = ctx.sw_format ? ctx.sw_format : GL_RGBA8;   // same colour handling as the screen
+        sci.sampleCount = 1;
+        sci.width = static_cast<uint32_t>(w);
+        sci.height = static_cast<uint32_t>(h);
+        sci.faceCount = 1;
+        sci.arraySize = 1;
+        sci.mipCount = 1;
+        if (!ok(xrCreateSwapchain(ctx.session, &sci, &ctx.wheel_swapchain), "wheel swapchain"))
+        {
+            SDL_FreeSurface(img);
+            return;
+        }
+
+        uint32_t n = 0;
+        xrEnumerateSwapchainImages(ctx.wheel_swapchain, 0, &n, nullptr);
+        std::vector<XrSwapchainImageOpenGLESKHR> imgs(n, { XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR });
+        xrEnumerateSwapchainImages(ctx.wheel_swapchain, n, &n,
+                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs.data()));
+
+        // GL images start at the bottom row: upload the rows upside down.
+        std::vector<uint8_t> rows(static_cast<size_t>(w) * h * 4);
+        const uint8_t* src = static_cast<const uint8_t*>(img->pixels);
+        for (int y = 0; y < h; ++y)
+            std::memcpy(&rows[static_cast<size_t>(h - 1 - y) * w * 4], src + static_cast<size_t>(y) * img->pitch, static_cast<size_t>(w) * 4);
+        SDL_FreeSurface(img);
+
+        uint32_t idx = 0;
+        XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
+        if (!ok(xrAcquireSwapchainImage(ctx.wheel_swapchain, &ai, &idx), "acquire wheel")) return;
+        XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
+        wi.timeout = XR_INFINITE_DURATION;
+        xrWaitSwapchainImage(ctx.wheel_swapchain, &wi);
+        glBindTexture(GL_TEXTURE_2D, imgs[idx].image);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+        XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+        xrReleaseSwapchainImage(ctx.wheel_swapchain, &ri);
+        ctx.wheel_w = w;
+        ctx.wheel_h = h;
+        SDL_Log("VR: wheel image %dx%d", w, h);
+    }
+
+    bool wheel_visible()
+    {
+        return config.video.vr_wheel_show && ctx.wheel_swapchain != XR_NULL_HANDLE &&
+               cannonball::state == cannonball::STATE_GAME;
+    }
+
+    XrCompositionLayerQuad make_wheel_quad()
+    {
+        // Turn the drawn wheel with the steering: full lock = the two-handed
+        // lock angle, whichever way the player steers (hands or stick).
+        const float spin = -ctx.wheel.steering() * static_cast<float>(config.video.vr_wheel_lock);
+        const float pi = 3.14159265f;
+        const float tilt = -static_cast<float>(config.video.vr_wheel_tilt) * pi / 180.0f;   // top away from player
+        const float a = spin * pi / 180.0f;
+        const Quat q = quat_mul(Quat{ std::sin(tilt / 2), 0.0f, 0.0f, std::cos(tilt / 2) },
+                                Quat{ 0.0f, 0.0f, std::sin(a / 2), std::cos(a / 2) });
+
+        const float size = config.video.vr_wheel_size / 100.0f;
+        XrCompositionLayerQuad wq{ XR_TYPE_COMPOSITION_LAYER_QUAD };
+        wq.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT |
+                        XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
+        wq.space = ctx.local;
+        wq.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
+        wq.subImage.swapchain = ctx.wheel_swapchain;
+        wq.subImage.imageRect = { { 0, 0 }, { ctx.wheel_w, ctx.wheel_h } };
+        wq.pose.orientation = { q.x, q.y, q.z, q.w };
+        wq.pose.position = { 0.0f, config.video.vr_wheel_height / 100.0f, -config.video.vr_wheel_distance / 100.0f };
+        wq.size = { size, size * ctx.wheel_h / std::max(1, ctx.wheel_w) };
+        return wq;
+    }
+
+    // ------------------------------------------------------------------------
     // Virtual screen layers
     // ------------------------------------------------------------------------
     XrCompositionLayerQuad make_quad(XrEyeVisibility eye, const XrRect2Di& rect, float aspect)
@@ -606,9 +721,9 @@ namespace
 
     void submit(int layer_count, const XrCompositionLayerQuad* quads)
     {
-        const XrCompositionLayerBaseHeader* layers[2] = {
-            reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[0]),
-            reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[1]) };
+        const XrCompositionLayerBaseHeader* layers[3];
+        for (int i = 0; i < layer_count && i < 3; ++i)
+            layers[i] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
         XrFrameEndInfo fe{ XR_TYPE_FRAME_END_INFO };
         fe.displayTime = ctx.frame_state.predictedDisplayTime;
         fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
@@ -643,6 +758,8 @@ namespace
             ctx.image_acquired = false;
         }
         destroy_swapchain();
+        if (ctx.wheel_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(ctx.wheel_swapchain);
+        ctx.wheel_swapchain = XR_NULL_HANDLE;
         for (Hand& h : ctx.hands)
         {
             if (h.space != XR_NULL_HANDLE) xrDestroySpace(h.space);
@@ -880,10 +997,15 @@ void end_image()
 void end_frame()
 {
     if (!ctx.frame_begun) return;
-    XrCompositionLayerQuad quads[2];
+    if (!ctx.wheel_tried && ctx.swapchain != XR_NULL_HANDLE)
+        load_wheel();   // after the screen swapchain, so it can match its colour format
+
+    XrCompositionLayerQuad quads[3];
     int n = 0;
     if (ctx.frame_state.shouldRender && ctx.image_ready && ctx.swapchain != XR_NULL_HANDLE)
         n = build_layers(quads);
+    if (ctx.frame_state.shouldRender && wheel_visible())
+        quads[n++] = make_wheel_quad();   // drawn after (in front of) the screen
     submit(n, quads);
 }
 
@@ -932,7 +1054,7 @@ void show_message(const std::vector<std::string>& lines)
             }
         }
 
-        XrCompositionLayerQuad quad[2];
+        XrCompositionLayerQuad quad[3];
         int n = 0;
         if (ctx.frame_state.shouldRender && ctx.image_ready)
         {

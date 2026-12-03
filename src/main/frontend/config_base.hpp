@@ -145,6 +145,11 @@ struct video_settings_t
     int vr_swap_eyes;       // 1 = swap left/right eye images (troubleshooting)
     int vr_wheel_lock;      // Two-handed wheel: degrees of rotation for full lock (30-450)
     int vr_wheel_lock_one;  // One-handed wheel: degrees of wrist twist for full lock (20-180)
+    int vr_wheel_show;      // Show the steering wheel in front of the player (0/1)
+    int vr_wheel_distance;  // Wheel centre distance in front of eye level, cm (15-100)
+    int vr_wheel_height;    // Wheel centre height relative to eye level, cm (-100..20)
+    int vr_wheel_size;      // Wheel diameter, cm (20-60)
+    int vr_wheel_tilt;      // Wheel tilt back from vertical, degrees (0-60)
 };
 
 struct sound_settings_t

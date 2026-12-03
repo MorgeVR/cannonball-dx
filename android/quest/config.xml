@@ -34,6 +34,11 @@
             <swap_eyes>0</swap_eyes>
             <wheel_lock>90</wheel_lock>
             <wheel_lock_one_hand>70</wheel_lock_one_hand>
+            <wheel_show>1</wheel_show>
+            <wheel_distance>42</wheel_distance>
+            <wheel_height>-32</wheel_height>
+            <wheel_size>36</wheel_size>
+            <wheel_tilt>25</wheel_tilt>
         </vr>
     </video>
 </config>

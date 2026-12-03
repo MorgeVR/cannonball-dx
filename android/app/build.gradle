@@ -97,6 +97,7 @@ tasks.register('copyGameAssets', Copy) {
         into 'res'
     }
     from("${rootDir}/quest/config.xml") { into 'res' }
+    from("${rootDir}/quest/vr_wheel.bmp") { into 'res' }
     from("${rootDir}/../roms/roms.txt") { into 'roms' }
     into "${buildDir}/generated/cbassets"
 }

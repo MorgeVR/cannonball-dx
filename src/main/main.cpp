@@ -1208,7 +1208,7 @@ static void android_prepare_files()
         "res/Cannonball-Shader-Vertex.glsl",
         "res/gamecontrollerdb.txt",
         "res/tilemap.bin",
-        "res/tilepatch.bin",
+        "res/tilepatch.bin", "res/vr_wheel.bmp",
         "res/config.xml",
         "roms/roms.txt",
     };

@@ -62,6 +62,19 @@ Video Enhancements, as on the PC. Screen and wheel settings are in
 | `video.vr.refresh` | 120 | Headset refresh rate, Hz (the highest offered rate at or below this) |
 | `video.vr.wheel_lock` | 90 | Two-handed: wheel rotation for full lock, degrees |
 | `video.vr.wheel_lock_one_hand` | 70 | One-handed: wrist twist for full lock, degrees |
+| `video.vr.wheel_show` | 1 | Show the steering wheel in front of you while driving (0 = hide) |
+| `video.vr.wheel_distance` | 42 | Wheel distance in front of you, cm |
+| `video.vr.wheel_height` | -32 | Wheel height relative to your eyes, cm |
+| `video.vr.wheel_size` | 36 | Wheel diameter, cm |
+| `video.vr.wheel_tilt` | 25 | Wheel tilt (top away from you), degrees |
+
+### Custom wheel picture
+
+The wheel is a picture (`res/vr_wheel.bmp`, plain centre). To use your own,
+put a square 32-bit BMP with transparency named `wheel.bmp` in the app folder
+(`Android/data/com.morgevr.cannonballdx/files/wheel.bmp`). The wheel turns with
+your steering, so keep the wheel centred in the picture.
+`tools/cut_wheel.py` cuts a wheel out of a photo on a plain light background.
 | `video.vr.swap_eyes` | 0 | 1 swaps the left and right images, if the depth looks inside-out |
 
 At 120 Hz each 60 fps game frame is shown for exactly two headset frames,
