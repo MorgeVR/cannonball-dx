@@ -92,6 +92,10 @@ turn amounts. Push the stick left/right (or press A) to change a value;
 changes apply at once and are saved. The wheel stays visible on this page so
 you can place it.
 
+The VR page has sub-pages for the big screen and the steering wheel.
+Switching the Blargg CRT filter on or off in VR takes effect the next time
+the game starts (its other settings change at once).
+
 The 3D depth and pop-out are in the menu under Settings > Video >
 Video Enhancements, as on the PC. All VR settings are also in `config.xml`
 in the `CannonBallDX` folder:
@@ -99,6 +103,7 @@ in the `CannonBallDX` folder:
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
 | `video.vr.view` | 0 | 0 = big screen, 1 = arcade cabinet (see below) |
+| `video.vr.room_light` | 2 | Cabinet view: room lighting, 0 (dark) to 4 (bright) |
 | `video.vr.seat_height` | 0 | Cabinet view: raise (+) or lower (-) your eyes in the seat, cm |
 | `video.vr.seat_forward` | 0 | Cabinet view: move your eyes forward (+) or back (-), cm |
 | `video.vr.screen_distance` | 300 | Screen distance, cm |

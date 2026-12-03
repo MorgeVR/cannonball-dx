@@ -36,7 +36,13 @@ namespace scene
         float eye_rect[4];     // this eye's part of the game texture: u, v, width, height
         float crop;            // horizontal fraction of the eye's image to show (4:3 from widescreen)
         float wheel_degrees;   // cabinet wheel rotation, + = anticlockwise (left)
+        float eye_pos[3];      // eye position in the tracking space (for highlights)
+        float room_light;      // 0 = dark room .. 1 = brightly lit
     };
+
+    // Colour the empty space around the cabinet is cleared to, for this
+    // room light level (so the floor fades into it).
+    void background(float room_light, float rgb[3]);
 
     // Draw the cabinet into the currently bound framebuffer (depth buffer
     // attached), already cleared. Saves and restores the GL state it uses.

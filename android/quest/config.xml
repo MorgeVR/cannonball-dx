@@ -42,6 +42,7 @@
             <view>0</view>
             <seat_height>0</seat_height>
             <seat_forward>0</seat_forward>
+            <room_light>2</room_light>
         </vr>
     </video>
 </config>

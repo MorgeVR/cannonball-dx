@@ -253,6 +253,7 @@ void Config::load()
     video.vr_view            = cfg.get_int("video.vr.view",                       0) ? 1 : 0;
     video.vr_seat_height     = std::clamp(cfg.get_int("video.vr.seat_height",     0), -60, 60);
     video.vr_seat_forward    = std::clamp(cfg.get_int("video.vr.seat_forward",    0), -60, 60);
+    video.vr_room_light      = std::clamp(cfg.get_int("video.vr.room_light",      2), 0, 4);
     video.vsync         = cfg.get_int("video.vsync",           0); // Default OFF; user setting still takes precedence
     video.x_offset      = cfg.get_int("video.x_offset",        0); // Offset from calculated image X position
     video.y_offset      = cfg.get_int("video.y_offset",        0); // Offset from calculated image Y position
@@ -498,6 +499,7 @@ bool Config::save()
     cfg.put_int("video.vr.view",                video.vr_view);            // VR view: 0 screen, 1 cabinet
     cfg.put_int("video.vr.seat_height",         video.vr_seat_height);     // VR cabinet eye height adjust (cm)
     cfg.put_int("video.vr.seat_forward",        video.vr_seat_forward);    // VR cabinet eye forward adjust (cm)
+    cfg.put_int("video.vr.room_light",          video.vr_room_light);      // VR cabinet room light 0-4
     cfg.put_int("video.x_offset",           video.x_offset);      // X offset
     cfg.put_int("video.y_offset",           video.y_offset);      // Y offset
     // JJP Additional configuration for CRT emulation

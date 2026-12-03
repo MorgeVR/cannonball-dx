@@ -1712,7 +1712,11 @@ void RenderSurface::draw_frame(uint16_t* pixels, int fastpass)
             // Settings have been changed; capture new setting & re-initiatise the Blargg filter library
             // The filter uses doubles internally, so we need to convert the config values to doubles.
             last_blargg_config =  this_blargg_config;
-            blargg             =  config.video.blargg;
+            // Switching the filter on or off changes the surfaces' size and
+            // pixel format, which only a video restart rebuilds. Until then
+            // keep the current on/off state (only the filter mode changes).
+            if ((config.video.blargg != 0) == (blargg != 0))
+                blargg         =  config.video.blargg;
             setup.saturation   =  double(config.video.saturation) / 100;
             setup.contrast     =  double(config.video.contrast) / 100;
             setup.brightness   =  double(config.video.brightness) / 100;

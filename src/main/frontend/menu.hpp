@@ -199,7 +199,7 @@ protected:
 
     static constexpr const char* VR_SETTINGS_ENTRY = "VR SETTINGS";
     // Adjustable rows of the VR page, in order; then RESET and BACK.
-    enum VrRow { VR_VIEW, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_SCREEN_DISTANCE, VR_SCREEN_SIZE,
+    enum VrRow { VR_VIEW, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_SCREEN_DISTANCE, VR_SCREEN_SIZE,
                  VR_SCREEN_HEIGHT, VR_SWAP_EYES, VR_REFRESH, VR_SHOW_WHEEL, VR_WHEEL_DISTANCE,
                  VR_WHEEL_HEIGHT, VR_WHEEL_SIZE, VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_ROWS };
 
@@ -226,6 +226,7 @@ protected:
         switch (row)
         {
             case VR_VIEW:            return vr_view_text();
+            case VR_ROOM_LIGHT:      return "ROOM LIGHT " + std::to_string(v.vr_room_light);
             case VR_SEAT_HEIGHT:     return "SEAT HEIGHT " + cm(v.vr_seat_height);
             case VR_SEAT_FORWARD:    return "SEAT FORWARD " + cm(v.vr_seat_forward);
             case VR_SCREEN_DISTANCE: return "SCREEN DISTANCE " + vr_metres(v.vr_screen_distance);
@@ -244,12 +245,55 @@ protected:
         }
     }
 
+    // The VR page is split so every page fits on screen (14 rows at most).
+    // Each entry is a setting row, or one of these page actions.
+    enum VrAction { VR_OPEN_SCREEN = 100, VR_OPEN_WHEEL, VR_RESET, VR_BACK };
+    enum VrPage { VR_PAGE_MAIN, VR_PAGE_SCREEN, VR_PAGE_WHEEL };
+    int vr_page = VR_PAGE_MAIN;
+    std::vector<int> vr_items;   // what each menu_vr line does
+
     void populate_vr_settings()
     {
+        switch (vr_page)
+        {
+            case VR_PAGE_SCREEN:
+                vr_items = { VR_SCREEN_DISTANCE, VR_SCREEN_SIZE, VR_SCREEN_HEIGHT, VR_BACK };
+                break;
+            case VR_PAGE_WHEEL:
+                vr_items = { VR_SHOW_WHEEL, VR_WHEEL_DISTANCE, VR_WHEEL_HEIGHT, VR_WHEEL_SIZE,
+                             VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_BACK };
+                break;
+            default:
+                vr_items = { VR_VIEW, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_REFRESH, VR_SWAP_EYES,
+                             VR_OPEN_SCREEN, VR_OPEN_WHEEL, VR_RESET, VR_BACK };
+                break;
+        }
         menu_vr.clear();
-        for (int r = 0; r < VR_ROWS; ++r) menu_vr.push_back(vr_row_text(r));
-        menu_vr.push_back("RESET TO DEFAULTS");
-        menu_vr.push_back(ENTRY_BACK);
+        for (int item : vr_items)
+        {
+            switch (item)
+            {
+                case VR_OPEN_SCREEN: menu_vr.push_back("BIG SCREEN SETTINGS"); break;
+                case VR_OPEN_WHEEL:  menu_vr.push_back("STEERING WHEEL SETTINGS"); break;
+                case VR_RESET:       menu_vr.push_back("RESET TO DEFAULTS"); break;
+                case VR_BACK:        menu_vr.push_back(ENTRY_BACK); break;
+                default:             menu_vr.push_back(vr_row_text(item)); break;
+            }
+        }
+    }
+
+    int vr_item(int line) const
+    {
+        return line >= 0 && line < static_cast<int>(vr_items.size()) ? vr_items[line] : -1;
+    }
+
+    void open_vr_page(int page, int item_for_cursor)
+    {
+        vr_page = page;
+        populate_vr_settings();
+        cursor = 0;
+        for (int i = 0; i < static_cast<int>(vr_items.size()); ++i)
+            if (vr_items[i] == item_for_cursor) cursor = i;
     }
 
     static void vr_step(int& value, int direction, int step, int lo, int hi)
@@ -263,6 +307,7 @@ protected:
         switch (row)
         {
             case VR_VIEW:            v.vr_view ^= 1; break;
+            case VR_ROOM_LIGHT:      vr_step(v.vr_room_light,      direction, 1, 0, 4); break;
             case VR_SEAT_HEIGHT:     vr_step(v.vr_seat_height,     direction, 2, -60, 60); break;
             case VR_SEAT_FORWARD:    vr_step(v.vr_seat_forward,    direction, 2, -60, 60); break;
             case VR_SCREEN_DISTANCE: vr_step(v.vr_screen_distance, direction, 25, 100, 1000); break;
@@ -294,11 +339,12 @@ protected:
         cursor = keep;
         return true;
     }
+    // (adjust_vr_value takes a setting row id, not a menu line)
 
     void reset_vr_settings()
     {
         auto& v = config.video;
-        v.vr_seat_height = 0; v.vr_seat_forward = 0;      // the view itself is kept
+        v.vr_seat_height = 0; v.vr_seat_forward = 0; v.vr_room_light = 2;   // the view itself is kept
         v.vr_screen_distance = 300; v.vr_screen_width = 400; v.vr_screen_height = -15;
         v.vr_swap_eyes = 0; v.vr_refresh = 120;
         v.vr_wheel_show = 1; v.vr_wheel_distance = 42; v.vr_wheel_height = -32;
@@ -1176,6 +1222,7 @@ protected:
                 MenuLegacy::tick_menu();
                 return;
             }
+            vr_page = VR_PAGE_MAIN;
             populate_vr_settings();
             set_menu(&menu_vr);
             refresh_menu();
@@ -1184,14 +1231,16 @@ protected:
 
         if (menu_selected == &menu_vr)
         {
-            if (!menu_vr.empty()) menu_vr[VR_VIEW] = vr_view_text();   // loading state changes
+            for (size_t i = 0; i < vr_items.size() && i < menu_vr.size(); ++i)
+                if (vr_items[i] == VR_VIEW) menu_vr[i] = vr_view_text();   // loading state changes
+            const int item = vr_item(cursor);
             int direction = 0;
             if (input.has_pressed(Input::RIGHT))
                 direction = 1;
             else if (input.has_pressed(Input::LEFT))
                 direction = -1;
 
-            if (direction && adjust_vr_value(cursor, direction))
+            if (direction && item >= 0 && item < VR_ROWS && adjust_vr_value(item, direction))
             {
                 config.save();
                 osoundint.queue_sound(sound::BEEP1);
@@ -1204,32 +1253,32 @@ protected:
                 return;
             }
 
-            if (cursor >= 0 && cursor < VR_ROWS)
+            osoundint.queue_sound(sound::BEEP1);
+            if (item >= 0 && item < VR_ROWS)
             {
-                if (adjust_vr_value(cursor, 1))
-                {
+                if (adjust_vr_value(item, 1)) config.save();
+                return;
+            }
+            switch (item)
+            {
+                case VR_OPEN_SCREEN: open_vr_page(VR_PAGE_SCREEN, -1); return;
+                case VR_OPEN_WHEEL:  open_vr_page(VR_PAGE_WHEEL, -1); return;
+                case VR_RESET:
+                    reset_vr_settings();
                     config.save();
-                    osoundint.queue_sound(sound::BEEP1);
-                }
-                return;
-            }
-
-            if (cursor == VR_ROWS)
-            {
-                reset_vr_settings();
-                config.save();
-                populate_vr_settings();
-                cursor = VR_ROWS;
-                osoundint.queue_sound(sound::BEEP1);
-                return;
-            }
-
-            if (cursor == VR_ROWS + 1)
-            {
-                menu_back();
-                refresh_menu();
-                osoundint.queue_sound(sound::BEEP1);
-                return;
+                    open_vr_page(VR_PAGE_MAIN, VR_RESET);
+                    return;
+                case VR_BACK:
+                    if (vr_page != VR_PAGE_MAIN)
+                    {
+                        open_vr_page(VR_PAGE_MAIN, vr_page == VR_PAGE_SCREEN ? VR_OPEN_SCREEN : VR_OPEN_WHEEL);
+                        return;
+                    }
+                    menu_back();
+                    refresh_menu();
+                    return;
+                default:
+                    return;
             }
         }
 

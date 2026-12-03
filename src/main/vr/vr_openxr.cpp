@@ -926,6 +926,7 @@ namespace
         model[14] = config.video.vr_seat_forward / 100.0f;
 
         const float crop = ctx.frame_w > 320 && config.video.widescreen ? 320.0f / ctx.frame_w : 1.0f;
+        const float room = std::clamp(config.video.vr_room_light, 0, 4) / 4.0f;
         XrCompositionLayerProjectionView pv[2];
         for (int eye = 0; eye < 2; ++eye)
         {
@@ -941,7 +942,9 @@ namespace
             if (ctx.eye_format == GL_SRGB8_ALPHA8) glDisable(GL_FRAMEBUFFER_SRGB_EXT);
             glViewport(0, 0, ctx.eye_w, ctx.eye_h);
             glDisable(GL_SCISSOR_TEST);
-            glClearColor(0.01f, 0.01f, 0.015f, 1.0f);
+            float bg[3];
+            scene::background(room, bg);
+            glClearColor(bg[0], bg[1], bg[2], 1.0f);
             glClearDepthf(1.0f);
             glDepthMask(GL_TRUE);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -956,6 +959,10 @@ namespace
             eye_rect(eye, dp.eye_rect);
             dp.crop = crop;
             dp.wheel_degrees = -ctx.wheel.steering() * static_cast<float>(config.video.vr_wheel_lock);
+            dp.eye_pos[0] = views[eye].pose.position.x;
+            dp.eye_pos[1] = views[eye].pose.position.y;
+            dp.eye_pos[2] = views[eye].pose.position.z;
+            dp.room_light = room;
             scene::draw(dp);
 
             // Depth is not needed after the frame: let the tiler skip storing it.

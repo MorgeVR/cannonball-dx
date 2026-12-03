@@ -153,6 +153,7 @@ struct video_settings_t
     int vr_view = 0;             // VR: 0 = big screen, 1 = arcade cabinet
     int vr_seat_height = 0;      // VR cabinet: eye height adjustment (cm)
     int vr_seat_forward = 0;     // VR cabinet: eye forward adjustment (cm)
+    int vr_room_light = 2;       // VR cabinet: room lighting 0 (dark) .. 4 (bright)
 };
 
 struct sound_settings_t

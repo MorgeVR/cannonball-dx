@@ -1090,7 +1090,9 @@ static int main_loop_vr()
         // session is bound to. Not supported in VR yet: keep the current one.
         if (config.videoRestartRequired)
         {
-            std::cout << "VR: engine resolution changes need a restart of the app." << std::endl;
+            // Includes switching the Blargg CRT filter on/off: saved, and
+            // applied the next time the game starts.
+            std::cout << "VR: this video change applies when the app is next started." << std::endl;
             config.video.hires_next = config.video.hires;
             config.videoRestartRequired = false;
         }

@@ -10,6 +10,7 @@
 #include <SDL.h>
 #include <GLES3/gl3.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -54,7 +55,10 @@ namespace
     float g_wheel_centre[3] = { 0, 0, 0 }, g_wheel_axis[3] = { 0, 0, 1 };
     float g_screen_uv[4] = { 0, 0, 1, 1 };
     GLint u_view_proj = -1, u_model = -1, u_mode = -1, u_color = -1, u_tex = -1,
-          u_screen = -1, u_eye = -1, u_crop = -1;
+          u_screen = -1, u_eye = -1, u_crop = -1, u_eye_pos = -1, u_room = -1,
+          u_floor_centre = -1, u_background = -1;
+    GLint g_floor_first = -1;            // floor quad, after the model's vertices
+    float g_floor_centre[3] = { 0, 0, 0 };
 
     const char* VS = R"(#version 300 es
 layout(location = 0) in vec3 a_pos;
@@ -64,11 +68,14 @@ uniform mat4 u_view_proj;
 uniform mat4 u_model;
 out vec3 v_nrm;
 out vec2 v_uv;
+out vec3 v_world;
 void main()
 {
     v_nrm = mat3(u_model) * a_nrm;
     v_uv = a_uv;
-    gl_Position = u_view_proj * (u_model * vec4(a_pos, 1.0));
+    vec4 w = u_model * vec4(a_pos, 1.0);
+    v_world = w.xyz;
+    gl_Position = u_view_proj * w;
 }
 )";
 
@@ -76,7 +83,12 @@ void main()
 precision mediump float;
 in vec3 v_nrm;
 in vec2 v_uv;
-uniform int u_mode;          // 0 colour, 1 texture, 2 game screen
+in vec3 v_world;
+uniform int u_mode;          // 0 colour, 1 texture, 2 game screen, 3 floor
+uniform vec3 u_eye_pos;
+uniform float u_room;        // room light 0..1
+uniform vec3 u_floor_centre;
+uniform vec3 u_background;
 uniform vec4 u_color;
 uniform sampler2D u_tex;
 uniform vec4 u_screen;       // monitor picture's uv rectangle in the model
@@ -92,15 +104,36 @@ void main()
         o_color = vec4(texture(u_tex, u_eye.xy + s * u_eye.zw).rgb, 1.0);
         return;
     }
+    if (u_mode == 3)
+    {
+        // Floor: a soft pool of light under the cabinet fading into the room.
+        float r = length(v_world.xz - u_floor_centre.xz);
+        float pool = 1.0 - smoothstep(0.4, 3.2, r);
+        vec3 floor_col = vec3(0.10, 0.10, 0.12) * (0.4 + 1.2 * u_room);
+        o_color = vec4(mix(u_background, floor_col, pool), 1.0);
+        return;
+    }
     vec4 base = u_color;
     if (u_mode == 1) base *= texture(u_tex, v_uv);
     if (base.a < 0.02) discard;
     vec3 n = normalize(v_nrm);
-    float light = 0.32
-                + 0.55 * max(dot(n, normalize(vec3(0.25, 0.85, 0.55))), 0.0)
-                + 0.22 * max(dot(n, normalize(vec3(-0.6, 0.25, 0.4))), 0.0)
+    vec3 v = normalize(u_eye_pos - v_world);
+    if (dot(n, v) < 0.0) n = -n;
+    vec3 l1 = normalize(vec3(0.25, 0.85, 0.55));   // key: above, behind the player
+    vec3 l2 = normalize(vec3(-0.6, 0.25, 0.4));    // fill: left
+    vec3 l3 = normalize(vec3(0.7, 0.35, -0.6));    // rim: right, from the front
+    float light = (0.22 + 0.22 * u_room)
+                + (0.40 + 0.20 * u_room) * max(dot(n, l1), 0.0)
+                + 0.20 * max(dot(n, l2), 0.0)
+                + 0.15 * u_room * max(dot(n, l3), 0.0)
                 + 0.10 * max(dot(n, vec3(0.0, 0.0, 1.0)), 0.0);
-    o_color = vec4(base.rgb * min(light, 1.15), base.a);
+    // Glossy highlights, so black plastic still shows its shape.
+    float spec = pow(max(dot(n, normalize(l1 + v)), 0.0), 32.0) * 0.30
+               + pow(max(dot(n, normalize(l2 + v)), 0.0), 24.0) * 0.12
+               + pow(max(dot(n, normalize(l3 + v)), 0.0), 24.0) * 0.18 * u_room;
+    vec3 rgb = base.rgb * min(light, 1.2) + vec3(spec * (0.5 + 0.5 * u_room))
+             + vec3(0.012, 0.012, 0.016) * u_room;   // a little bounce light
+    o_color = vec4(rgb, base.a);
 }
 )";
 
@@ -162,6 +195,10 @@ void main()
         u_screen = glGetUniformLocation(g_prog, "u_screen");
         u_eye = glGetUniformLocation(g_prog, "u_eye");
         u_crop = glGetUniformLocation(g_prog, "u_crop");
+        u_eye_pos = glGetUniformLocation(g_prog, "u_eye_pos");
+        u_room = glGetUniformLocation(g_prog, "u_room");
+        u_floor_centre = glGetUniformLocation(g_prog, "u_floor_centre");
+        u_background = glGetUniformLocation(g_prog, "u_background");
         return true;
     }
 
@@ -236,6 +273,26 @@ void main()
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
             if (aniso) glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 4.0f);
+        }
+
+        // Floor: a large square under the cabinet, just below its lowest point.
+        {
+            float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+            for (size_t i = 0; i + 7 < m->verts.size(); i += 8)
+                for (int k = 0; k < 3; ++k)
+                {
+                    lo[k] = std::min(lo[k], m->verts[i + k]);
+                    hi[k] = std::max(hi[k], m->verts[i + k]);
+                }
+            const float y = lo[1] - 0.002f, cx = (lo[0] + hi[0]) * 0.5f, cz = (lo[2] + hi[2]) * 0.5f, e = 8.0f;
+            g_floor_centre[0] = cx; g_floor_centre[1] = y; g_floor_centre[2] = cz;
+            const float quad[6][2] = { { -e, e }, { e, e }, { e, -e }, { -e, e }, { e, -e }, { -e, -e } };
+            g_floor_first = static_cast<GLint>(m->verts.size() / 8);
+            for (const auto& q : quad)
+            {
+                const float v[8] = { cx + q[0], y, cz + q[1], 0, 1, 0, 0, 0 };
+                m->verts.insert(m->verts.end(), v, v + 8);
+            }
         }
 
         glGenVertexArrays(1, &g_vao);
@@ -369,10 +426,26 @@ void draw(const DrawParams& p)
     glUniform4fv(u_screen, 1, g_screen_uv);
     glUniform4fv(u_eye, 1, p.eye_rect);
     glUniform1f(u_crop, p.crop);
+    glUniform3fv(u_eye_pos, 1, p.eye_pos);
+    glUniform1f(u_room, p.room_light);
+    float bg[3];
+    background(p.room_light, bg);
+    glUniform3fv(u_background, 1, bg);
+    const float floor_world[3] = { g_floor_centre[0] + p.model[12], g_floor_centre[1] + p.model[13],
+                                   g_floor_centre[2] + p.model[14] };
+    glUniform3fv(u_floor_centre, 1, floor_world);
 
     float wheel_local[16], wheel_model[16];
     rotation_about(g_wheel_axis, g_wheel_centre, p.wheel_degrees * 3.14159265f / 180.0f, wheel_local);
     mat_mul(p.model, wheel_local, wheel_model);
+
+    // Floor first (opaque, under everything).
+    if (g_floor_first >= 0)
+    {
+        glUniformMatrix4fv(u_model, 1, GL_FALSE, p.model);
+        glUniform1i(u_mode, 3);
+        glDrawArrays(GL_TRIANGLES, g_floor_first, 6);
+    }
 
     int last_model = -1;
     for (int pass = 0; pass < 2; ++pass)
@@ -423,6 +496,13 @@ void draw(const DrawParams& p)
     glBindVertexArray(static_cast<GLuint>(prev_vao));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prev_buf));
     glUseProgram(static_cast<GLuint>(prev_prog));
+}
+
+void background(float room_light, float rgb[3])
+{
+    rgb[0] = 0.010f + 0.050f * room_light;
+    rgb[1] = 0.010f + 0.052f * room_light;
+    rgb[2] = 0.015f + 0.065f * room_light;
 }
 
 void destroy_gl()
