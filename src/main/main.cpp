@@ -1221,7 +1221,6 @@ static void android_prepare_files()
     }
     if (writable)
     {
-        std::fclose(t);
         std::remove(probe.c_str());
         g_android_shared = true;
         // First use: bring over what is already in the private folder
