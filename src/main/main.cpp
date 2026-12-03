@@ -1406,6 +1406,7 @@ int main(int argc, char* argv[]) {
     int exit_code = 0;
     if (vr::init())
     {
+        menu->add_vr_entry();
         exit_code = main_loop_vr();
         vr::shutdown();
     }

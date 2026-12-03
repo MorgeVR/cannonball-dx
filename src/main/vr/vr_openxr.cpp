@@ -115,6 +115,7 @@ namespace
         XrSwapchain wheel_swapchain = XR_NULL_HANDLE;
         int wheel_w = 0, wheel_h = 0;
         bool wheel_tried = false;
+        bool wheel_preview = false;
 
         // Frame timing
         XrFrameState frame_state{ XR_TYPE_FRAME_STATE };
@@ -635,8 +636,11 @@ namespace
 
     bool wheel_visible()
     {
-        return config.video.vr_wheel_show && ctx.wheel_swapchain != XR_NULL_HANDLE &&
-               cannonball::state == cannonball::STATE_GAME;
+        if (ctx.wheel_swapchain == XR_NULL_HANDLE) return false;
+        if (cannonball::state == cannonball::STATE_MENU)
+            return ctx.wheel_preview;   // the VR settings page is open
+        ctx.wheel_preview = false;
+        return config.video.vr_wheel_show && cannonball::state == cannonball::STATE_GAME;
     }
 
     XrCompositionLayerQuad make_wheel_quad()
@@ -895,6 +899,17 @@ bool begin_frame()
 double frame_delta() { return std::clamp(ctx.delta, 0.0, 0.25); }
 
 bool focused() { return ctx.running && ctx.state == XR_SESSION_STATE_FOCUSED; }
+
+bool active() { return ctx.session != XR_NULL_HANDLE; }
+
+void apply_settings()
+{
+    ctx.wheel.settings.lock_two_hand = static_cast<float>(config.video.vr_wheel_lock);
+    ctx.wheel.settings.lock_one_hand = static_cast<float>(config.video.vr_wheel_lock_one);
+    if (ctx.running) request_refresh_rate();
+}
+
+void set_wheel_preview(bool on) { ctx.wheel_preview = on; }
 
 bool exit_requested() { return ctx.exit_requested; }
 

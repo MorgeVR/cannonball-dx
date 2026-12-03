@@ -21,6 +21,7 @@
 #include "sdl2/input.hpp"
 #include "sdl2/pixel_scaler_state.hpp"
 #include "sdl2/gamepad_rumble_state.hpp"
+#include "vr/vr.hpp"
 #include "sdl2/display_utils.hpp"
 #include "engine/audio/osoundint.hpp"
 #include "engine/car_palette_state.hpp"
@@ -168,11 +169,22 @@ public:
                 });
         };
 
+        add_vr_entry();
+
         if (std::find(menu_engine.begin(), menu_engine.end(), "ENDLESS SETTINGS") == menu_engine.end())
             menu_engine.insert(insert_before_handling(), "ENDLESS SETTINGS");
 
         if (std::find(menu_engine.begin(), menu_engine.end(), "BUG FIXES") == menu_engine.end())
             menu_engine.insert(insert_before_handling(), "BUG FIXES");
+    }
+
+    // Headset settings page entry, only when running in VR (Quest build).
+    // Called again once the headset session exists (after populate).
+    void add_vr_entry()
+    {
+        if (vr::active() &&
+            std::find(menu_video.begin(), menu_video.end(), VR_SETTINGS_ENTRY) == menu_video.end())
+            menu_video.insert(menu_video.begin(), VR_SETTINGS_ENTRY);
     }
 
     // Existing out-of-line DX implementations in menu.cpp remain the final
@@ -183,6 +195,90 @@ public:
 protected:
     std::vector<std::string> menu_endless;
     std::vector<std::string> menu_bugfixes;
+    std::vector<std::string> menu_vr;
+
+    static constexpr const char* VR_SETTINGS_ENTRY = "VR SETTINGS";
+    static constexpr int VR_ROWS = 12;   // adjustable rows, then RESET, BACK
+
+    static std::string vr_metres(int cm)
+    {
+        const int a = cm < 0 ? -cm : cm;
+        std::string frac = std::to_string(a % 100);
+        if (frac.size() < 2) frac = "0" + frac;
+        return std::string(cm < 0 ? "-" : "") + std::to_string(a / 100) + "." + frac + "M";
+    }
+
+    void populate_vr_settings()
+    {
+        const auto& v = config.video;
+        auto on_off = [](int b) { return std::string(b ? "ON" : "OFF"); };
+        menu_vr.clear();
+        menu_vr.push_back("SCREEN DISTANCE " + vr_metres(v.vr_screen_distance));
+        menu_vr.push_back("SCREEN SIZE " + vr_metres(v.vr_screen_width));
+        menu_vr.push_back("SCREEN HEIGHT " + vr_metres(v.vr_screen_height));
+        menu_vr.push_back("SWAP EYES " + on_off(v.vr_swap_eyes));
+        menu_vr.push_back("REFRESH RATE " + std::to_string(v.vr_refresh) + "HZ");
+        menu_vr.push_back("SHOW WHEEL " + on_off(v.vr_wheel_show));
+        menu_vr.push_back("WHEEL DISTANCE " + std::to_string(v.vr_wheel_distance) + "CM");
+        menu_vr.push_back("WHEEL HEIGHT " + std::to_string(v.vr_wheel_height) + "CM");
+        menu_vr.push_back("WHEEL SIZE " + std::to_string(v.vr_wheel_size) + "CM");
+        menu_vr.push_back("WHEEL TILT " + std::to_string(v.vr_wheel_tilt) + " DEG");
+        menu_vr.push_back("TURN 2 HANDS " + std::to_string(v.vr_wheel_lock) + " DEG");
+        menu_vr.push_back("TURN 1 HAND " + std::to_string(v.vr_wheel_lock_one) + " DEG");
+        menu_vr.push_back("RESET TO DEFAULTS");
+        menu_vr.push_back(ENTRY_BACK);
+    }
+
+    static void vr_step(int& value, int direction, int step, int lo, int hi)
+    {
+        value = std::clamp(value + direction * step, lo, hi);
+    }
+
+    bool adjust_vr_value(int row, int direction)
+    {
+        auto& v = config.video;
+        switch (row)
+        {
+            case 0:  vr_step(v.vr_screen_distance, direction, 25, 100, 1000); break;
+            case 1:  vr_step(v.vr_screen_width,    direction, 25, 50, 1500); break;
+            case 2:  vr_step(v.vr_screen_height,   direction, 5, -200, 200); break;
+            case 3:  v.vr_swap_eyes ^= 1; break;
+            case 4:
+            {
+                static const int rates[] = { 72, 80, 90, 120 };
+                int i = 0;
+                while (i < 3 && rates[i] < v.vr_refresh) ++i;
+                if (rates[i] != v.vr_refresh && direction > 0) --i;   // between rates
+                i = (i + direction + 4) % 4;
+                v.vr_refresh = rates[i];
+                break;
+            }
+            case 5:  v.vr_wheel_show ^= 1; break;
+            case 6:  vr_step(v.vr_wheel_distance, direction, 2, 15, 100); break;
+            case 7:  vr_step(v.vr_wheel_height,   direction, 2, -100, 20); break;
+            case 8:  vr_step(v.vr_wheel_size,     direction, 2, 20, 60); break;
+            case 9:  vr_step(v.vr_wheel_tilt,     direction, 5, 0, 60); break;
+            case 10: vr_step(v.vr_wheel_lock,     direction, 10, 30, 450); break;
+            case 11: vr_step(v.vr_wheel_lock_one, direction, 5, 20, 180); break;
+            default: return false;
+        }
+        vr::apply_settings();
+        const int keep = cursor;
+        populate_vr_settings();
+        cursor = keep;
+        return true;
+    }
+
+    void reset_vr_settings()
+    {
+        auto& v = config.video;
+        v.vr_screen_distance = 300; v.vr_screen_width = 400; v.vr_screen_height = -15;
+        v.vr_swap_eyes = 0; v.vr_refresh = 120;
+        v.vr_wheel_show = 1; v.vr_wheel_distance = 42; v.vr_wheel_height = -32;
+        v.vr_wheel_size = 36; v.vr_wheel_tilt = 25;
+        v.vr_wheel_lock = 90; v.vr_wheel_lock_one = 70;
+        vr::apply_settings();
+    }
 
     static constexpr const char* AUDIO_OUTPUT_HEADING = "AUDIO OUTPUT DEVICE";
     static constexpr const char* MENU_SOUNDS_LABEL = "MENU SOUNDS ";
@@ -1040,6 +1136,73 @@ protected:
         {
             tick_ffb_tuning_menu_dx();
             return;
+        }
+
+        // VR settings page (Quest). The wheel stays visible while it is open.
+        vr::set_wheel_preview(menu_selected == &menu_vr);
+        if (menu_selected == &menu_video &&
+            cursor >= 0 && cursor < static_cast<int>(menu_video.size()) &&
+            menu_video[cursor] == VR_SETTINGS_ENTRY)
+        {
+            if (!select_pressed())
+            {
+                MenuLegacy::tick_menu();
+                return;
+            }
+            populate_vr_settings();
+            set_menu(&menu_vr);
+            refresh_menu();
+            return;
+        }
+
+        if (menu_selected == &menu_vr)
+        {
+            int direction = 0;
+            if (input.has_pressed(Input::RIGHT))
+                direction = 1;
+            else if (input.has_pressed(Input::LEFT))
+                direction = -1;
+
+            if (direction && adjust_vr_value(cursor, direction))
+            {
+                config.save();
+                osoundint.queue_sound(sound::BEEP1);
+                return;
+            }
+
+            if (!select_pressed())
+            {
+                MenuBase::tick_menu();
+                return;
+            }
+
+            if (cursor >= 0 && cursor < VR_ROWS)
+            {
+                if (adjust_vr_value(cursor, 1))
+                {
+                    config.save();
+                    osoundint.queue_sound(sound::BEEP1);
+                }
+                return;
+            }
+
+            if (cursor == VR_ROWS)
+            {
+                reset_vr_settings();
+                config.save();
+                populate_vr_settings();
+                cursor = VR_ROWS;
+                osoundint.queue_sound(sound::BEEP1);
+                return;
+            }
+
+            if (cursor == VR_ROWS + 1)
+            {
+                menu_back();
+                refresh_menu();
+                osoundint.queue_sound(sound::BEEP1);
+                return;
+            }
         }
 
         // Open the two detailed Gameplay pages. All other Gameplay entries are

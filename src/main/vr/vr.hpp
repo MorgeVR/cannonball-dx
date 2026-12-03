@@ -54,6 +54,16 @@ namespace vr
     // can start (e.g. ROMs missing). Runs its own OpenXR session and returns
     // when the user presses a button or leaves the app.
     void show_message(const std::vector<std::string>& lines);
+
+    // A headset session is running (the VR menu page is offered).
+    bool active();
+
+    // Apply changed VR settings (wheel lock, refresh rate) at once.
+    void apply_settings();
+
+    // Show the steering wheel while the VR settings page is open, so its
+    // position can be adjusted by eye. Call every menu frame.
+    void set_wheel_preview(bool on);
 #else
     inline bool init() { return false; }
     inline void shutdown() {}
@@ -66,5 +76,8 @@ namespace vr
     inline void end_image() {}
     inline void end_frame() {}
     inline void show_message(const std::vector<std::string>&) {}
+    inline bool active() { return false; }
+    inline void apply_settings() {}
+    inline void set_wheel_preview(bool) {}
 #endif
 }

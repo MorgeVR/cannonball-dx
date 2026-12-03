@@ -50,6 +50,13 @@ Released, the wheel returns to the centre.
 
 ## Settings
 
+In the headset, open the menu and go to **Video → VR SETTINGS**: screen
+distance, size and height, swap eyes, refresh rate, and the wheel's
+visibility, position, size, tilt and turn amounts. Push the stick left/right
+(or press A) to change a value; changes apply at once and are saved. The wheel
+stays visible on this page so you can place it. The same settings are in
+`config.xml`:
+
 The 3D depth and pop-out are in the menu under Settings > Video >
 Video Enhancements, as on the PC. Screen and wheel settings are in
 `config.xml` in the app folder (created when you first leave the game):
