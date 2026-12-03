@@ -45,8 +45,11 @@ namespace
         GLsizei count = 0;
         GLuint tex = 0;
         float color[4] = { 1, 1, 1, 1 };
-        bool blend = false;
+        bool blend = false;    // see-through: drawn last, far to near
+        bool cutout = false;   // textured decal with transparent parts: drawn
+                               // with the solid parts, edges by alpha-to-coverage
         uint8_t kind = 0;
+        float centre[3] = { 0, 0, 0 };
     };
     bool g_uploaded = false;
     GLuint g_vbo = 0, g_vao = 0, g_prog = 0;
@@ -56,7 +59,7 @@ namespace
     float g_screen_uv[4] = { 0, 0, 1, 1 };
     GLint u_view_proj = -1, u_model = -1, u_mode = -1, u_color = -1, u_tex = -1,
           u_screen = -1, u_eye = -1, u_crop = -1, u_eye_pos = -1, u_room = -1,
-          u_floor_centre = -1, u_background = -1;
+          u_floor_centre = -1, u_background = -1, u_alpha_cut = -1;
     GLint g_floor_first = -1;            // floor quad, after the model's vertices
     float g_floor_centre[3] = { 0, 0, 0 };
 
@@ -89,6 +92,7 @@ uniform vec3 u_eye_pos;
 uniform float u_room;        // room light 0..1
 uniform vec3 u_floor_centre;
 uniform vec3 u_background;
+uniform float u_alpha_cut;
 uniform vec4 u_color;
 uniform sampler2D u_tex;
 uniform vec4 u_screen;       // monitor picture's uv rectangle in the model
@@ -115,7 +119,7 @@ void main()
     }
     vec4 base = u_color;
     if (u_mode == 1) base *= texture(u_tex, v_uv);
-    if (base.a < 0.02) discard;
+    if (base.a < u_alpha_cut) discard;
     vec3 n = normalize(v_nrm);
     vec3 v = normalize(u_eye_pos - v_world);
     if (dot(n, v) < 0.0) n = -n;
@@ -199,6 +203,7 @@ void main()
         u_room = glGetUniformLocation(g_prog, "u_room");
         u_floor_centre = glGetUniformLocation(g_prog, "u_floor_centre");
         u_background = glGetUniformLocation(g_prog, "u_background");
+        u_alpha_cut = glGetUniformLocation(g_prog, "u_alpha_cut");
         return true;
     }
 
@@ -319,8 +324,13 @@ void main()
             g.count = static_cast<GLsizei>(b.count);
             g.tex = b.tex >= 0 ? g_textures[b.tex] : 0;
             for (int k = 0; k < 4; ++k) g.color[k] = b.color[k];
-            g.blend = b.blend != 0;
+            g.cutout = b.blend != 0 && b.tex >= 0;
+            g.blend = b.blend != 0 && !g.cutout;
             g.kind = b.kind;
+            double c[3] = { 0, 0, 0 };
+            for (uint32_t v = 0; v < b.count; ++v)
+                for (int k = 0; k < 3; ++k) c[k] += m->verts[(b.first + v) * 8 + k];
+            for (int k = 0; k < 3; ++k) g.centre[k] = b.count ? static_cast<float>(c[k] / b.count) : 0.0f;
             g_batches.push_back(g);
         }
         for (int k = 0; k < 3; ++k) { g_wheel_centre[k] = m->wheel_centre[k]; g_wheel_axis[k] = m->wheel_axis[k]; }
@@ -447,23 +457,50 @@ void draw(const DrawParams& p)
         glDrawArrays(GL_TRIANGLES, g_floor_first, 6);
     }
 
-    int last_model = -1;
-    for (int pass = 0; pass < 2; ++pass)
-    {
-        if (pass == 1)
+    // See-through parts, far to near from this eye, so stacked layers (glass,
+    // tinted acrylic) cover each other in the right order.
+    std::vector<std::pair<float, const GpuBatch*>> clear;
+    for (const GpuBatch& b : g_batches)
+        if (b.blend)
         {
+            float d2 = 0;
+            for (int k = 0; k < 3; ++k)
+            {
+                const float d = b.centre[k] + p.model[12 + k] - p.eye_pos[k];
+                d2 += d * d;
+            }
+            clear.push_back({ d2, &b });
+        }
+    std::sort(clear.begin(), clear.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+
+    int last_model = -1;
+    for (int pass = 0; pass < 3; ++pass)
+    {
+        // 0: solid, 1: decals with cut-outs, 2: see-through
+        if (pass == 2)
+        {
+            glUniform1f(u_alpha_cut, 0.02f);
+            glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
             glEnable(GL_BLEND);
             glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
             glDepthMask(GL_FALSE);
         }
         else
         {
+            glUniform1f(u_alpha_cut, 0.02f);
             glDisable(GL_BLEND);
             glDepthMask(GL_TRUE);
+            if (pass == 1) glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+            glUniform1f(u_alpha_cut, pass == 1 ? 0.3f : 0.02f);
         }
-        for (const GpuBatch& b : g_batches)
+        std::vector<const GpuBatch*> list;
+        if (pass == 2) for (const auto& c : clear) list.push_back(c.second);
+        else
+            for (const GpuBatch& b : g_batches)
+                if (!b.blend && b.cutout == (pass == 1)) list.push_back(&b);
+        for (const GpuBatch* bp : list)
         {
-            if (b.blend != (pass == 1)) continue;
+            const GpuBatch& b = *bp;
             const int which = b.kind == cabinet::KIND_WHEEL ? 1 : 0;
             if (which != last_model)
             {
@@ -486,6 +523,7 @@ void draw(const DrawParams& p)
     }
 
     // Restore.
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     glDepthMask(depth_mask);
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);

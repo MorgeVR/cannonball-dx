@@ -93,8 +93,7 @@ changes apply at once and are saved. The wheel stays visible on this page so
 you can place it.
 
 The VR page has sub-pages for the big screen and the steering wheel.
-Switching the Blargg CRT filter on or off in VR takes effect the next time
-the game starts (its other settings change at once).
+The Blargg CRT filter is not available on the Quest.
 
 The 3D depth and pop-out are in the menu under Settings > Video >
 Video Enhancements, as on the PC. All VR settings are also in `config.xml`

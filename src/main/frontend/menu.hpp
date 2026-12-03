@@ -185,6 +185,10 @@ public:
         if (vr::active() &&
             std::find(menu_video.begin(), menu_video.end(), VR_SETTINGS_ENTRY) == menu_video.end())
             menu_video.insert(menu_video.begin(), VR_SETTINGS_ENTRY);
+        // The Blargg CRT filter is not offered in VR.
+        if (vr::active())
+            menu_video.erase(std::remove(menu_video.begin(), menu_video.end(), std::string(ENTRY_BLARGG_FILTER)),
+                             menu_video.end());
     }
 
     // Existing out-of-line DX implementations in menu.cpp remain the final

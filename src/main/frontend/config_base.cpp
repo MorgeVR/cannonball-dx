@@ -273,6 +273,9 @@ void Config::load()
     video.desaturate_edges = cfg.get_int("video.desaturate_edges", 4); // amount further desaturate towards edges (1=1%)
     video.brightboost   = cfg.get_int("video.brightboost",     0); // relative output brightness (1=1%)
     video.blargg        = cfg.get_int("video.blargg",          1); // Blargg filtering mode, 0=off
+#ifdef __ANDROID__
+    video.blargg        = 0;   // Quest: not offered (switching needs a video restart VR can't do)
+#endif
     video.saturation    = cfg.get_int("video.saturation",     30); // Blargg filter saturation, -1 to +1
     video.contrast      = cfg.get_int("video.contrast",        0); // Blargg filter contrast, -1 to +1
     video.brightness    = cfg.get_int("video.brightness",      0); // Blargg filter brightness, -1 to +1
