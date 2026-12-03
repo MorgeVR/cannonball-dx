@@ -13,9 +13,9 @@ with the controllers held like a steering wheel.
 2. **Install the APK** `CannonBallDX-VR.apk` with SideQuest or Meta Quest
    Developer Hub, or `adb install -r CannonBallDX-VR.apk`.
 3. Start **CannonBall DX VR** from **Unknown Sources** in the app library.
-   The first time, the headset asks to allow **All files access** for the
-   app: turn it on, then go back. This lets the game use the folder
-   **`CannonBallDX`** at the top of the headset's storage.
+   The first time, the headset asks whether the app may access files:
+   choose **Allow**. The game then creates the folder **`CannonBallDX`**
+   (with `roms` inside) at the top of the headset's storage.
 4. **Copy your ROMs**: your own OutRun Revision B ROMs, for example a MAME
    `outrun.zip` (leave it zipped), go into
 
@@ -31,13 +31,11 @@ The `CannonBallDX` folder holds everything you add or change: `roms/`, the
 cabinet model zip, `wheel.bmp`, `config.xml` and `cannonball.log`. It stays
 when the app is updated or uninstalled.
 
-If All files access is not allowed, the game uses its private folder
+If file access is not allowed, the game uses its private folder
 `Android/data/com.morgevr.cannonballdx/files/` instead, which only USB and
 SideQuest can reach. You can allow it later in the headset's Settings
-(Apps / Permissions), or with SideQuest's custom command:
-`adb shell appops set --uid com.morgevr.cannonballdx MANAGE_EXTERNAL_STORAGE allow`.
-On the first start with access, the game copies what is in its private
-folder over to `CannonBallDX`.
+(Apps > CannonBall DX VR > Permissions). On the first start with access,
+the game copies what is in its private folder over to `CannonBallDX`.
 
 ## Controls
 

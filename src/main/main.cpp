@@ -290,8 +290,8 @@ static void show_rom_load_error()
             "USE WINSCP, A FILE MANAGER OR SIDEQUEST,",
             "THEN START AGAIN.",
             "",
-            g_android_shared ? "" : "TIP: ALLOW ALL FILES ACCESS FOR THIS APP TO",
-            g_android_shared ? "" : "USE THE FOLDER CANNONBALLDX INSTEAD.",
+            g_android_shared ? "" : "TIP: ALLOW FILE ACCESS FOR THIS APP (QUEST",
+            g_android_shared ? "" : "SETTINGS > APPS) TO USE THE CANNONBALLDX FOLDER.",
             "",
             "PRESS ANY BUTTON TO CLOSE",
         });
@@ -1202,10 +1202,24 @@ static void android_prepare_files()
     const char* priv = SDL_AndroidGetExternalStoragePath();
     std::string base = priv ? priv : "";
 
-    // Shared folder, if All files access is granted (test by writing).
-    mkdir(ANDROID_SHARED_FOLDER, 0777);
+    // Shared folder: needs the file permission. Ask for it (the headset
+    // shows a pop-up; this waits for the answer), then test by writing.
     const std::string probe = std::string(ANDROID_SHARED_FOLDER) + "/.write_test";
-    if (FILE* t = std::fopen(probe.c_str(), "wb"))
+    auto shared_writable = [&]()
+    {
+        mkdir(ANDROID_SHARED_FOLDER, 0777);
+        mkdir((std::string(ANDROID_SHARED_FOLDER) + "/roms").c_str(), 0777);
+        FILE* t = std::fopen(probe.c_str(), "wb");
+        if (t) std::fclose(t);
+        return t != nullptr;
+    };
+    bool writable = shared_writable();
+    if (!writable)
+    {
+        SDL_AndroidRequestPermission("android.permission.WRITE_EXTERNAL_STORAGE");
+        writable = shared_writable();
+    }
+    if (writable)
     {
         std::fclose(t);
         std::remove(probe.c_str());

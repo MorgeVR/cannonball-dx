@@ -23,7 +23,9 @@ android {
     defaultConfig {
         applicationId 'com.morgevr.cannonballdx'
         minSdk 29            // Quest system software is Android 10 or later
-        targetSdk 32
+        // 29: shared storage (the CannonBallDX folder) with the ordinary
+        // file permission, see requestLegacyExternalStorage in the manifest.
+        targetSdk 29
         versionCode = (System.getenv("CB_VERSION_CODE") ?: "1").toInteger()
         versionName "1.04-vr1"
 
