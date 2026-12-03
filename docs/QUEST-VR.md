@@ -12,20 +12,32 @@ with the controllers held like a steering wheel.
    the Meta Horizon phone app (Devices > Headset settings > Developer Mode).
 2. **Install the APK** `CannonBallDX-VR.apk` with SideQuest or Meta Quest
    Developer Hub, or `adb install -r CannonBallDX-VR.apk`.
-3. **Copy your ROMs**: your own OutRun Revision B ROMs, for example a MAME
-   `outrun.zip`, go into the app's folder on the headset:
+3. Start **CannonBall DX VR** from **Unknown Sources** in the app library.
+   The first time, the headset asks to allow **All files access** for the
+   app: turn it on, then go back. This lets the game use the folder
+   **`CannonBallDX`** at the top of the headset's storage.
+4. **Copy your ROMs**: your own OutRun Revision B ROMs, for example a MAME
+   `outrun.zip` (leave it zipped), go into
 
-   `Android/data/com.morgevr.cannonballdx/files/roms/`
+   `CannonBallDX/roms/`
 
-   The folder is created the first time the app starts. With SideQuest use
-   its file browser; with a USB cable, open the headset's storage on your
-   PC (allow USB access in the headset when asked).
-4. Start **CannonBall DX VR** from **Unknown Sources** in the app library.
+   Copy with WinSCP (or another SFTP/FTP server app on the headset), a file
+   manager on the headset, SideQuest, or a USB cable. Then start the game
+   again.
 
 Without ROMs the app shows where to copy them and closes.
 
-Updates install over the previous version and keep your ROMs and settings.
-Uninstalling the app deletes its folder, ROMs included.
+The `CannonBallDX` folder holds everything you add or change: `roms/`, the
+cabinet model zip, `wheel.bmp`, `config.xml` and `cannonball.log`. It stays
+when the app is updated or uninstalled.
+
+If All files access is not allowed, the game uses its private folder
+`Android/data/com.morgevr.cannonballdx/files/` instead, which only USB and
+SideQuest can reach. You can allow it later in the headset's Settings
+(Apps / Permissions), or with SideQuest's custom command:
+`adb shell appops set --uid com.morgevr.cannonballdx MANAGE_EXTERNAL_STORAGE allow`.
+On the first start with access, the game copies what is in its private
+folder over to `CannonBallDX`.
 
 ## Controls
 
@@ -58,8 +70,8 @@ fan-made model you download yourself:
 1. Open [OutRun Deluxe Type on 3D Warehouse](https://3dwarehouse.sketchup.com/model/1c4609bc-4f32-4b63-bb1d-83d9770686f3/OutRun-Deluxe-Type)
    (a free Trimble account is needed to download).
 2. Click **Download** and choose the **Collada** (.dae) option, which comes as a zip.
-3. Copy the zip, unchanged, into the app folder on the Quest
-   (`Android/data/com.morgevr.cannonballdx/files/`). Any file name is fine.
+3. Copy the zip, unchanged, into the `CannonBallDX` folder on the Quest
+   (not into `roms`). Any file name is fine.
 4. Start the game, open **Video → VR SETTINGS** and set **VIEW** to
    **CABINET**.
 
@@ -84,7 +96,7 @@ you can place it.
 
 The 3D depth and pop-out are in the menu under Settings > Video >
 Video Enhancements, as on the PC. All VR settings are also in `config.xml`
-in the app folder:
+in the `CannonBallDX` folder:
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
@@ -106,8 +118,8 @@ in the app folder:
 ### Custom wheel picture
 
 The wheel is a picture (`res/vr_wheel.bmp`, plain centre). To use your own,
-put a square 32-bit BMP with transparency named `wheel.bmp` in the app folder
-(`Android/data/com.morgevr.cannonballdx/files/wheel.bmp`). The wheel turns with
+put a square 32-bit BMP with transparency named `wheel.bmp` in the
+`CannonBallDX` folder. The wheel turns with
 your steering, so keep the wheel centred in the picture.
 `tools/cut_wheel.py` cuts a wheel out of a photo on a plain light background.
 | `video.vr.swap_eyes` | 0 | 1 swaps the left and right images, if the depth looks inside-out |
@@ -121,7 +133,7 @@ engine resolution can't be changed while the app is running in VR yet.
 
 ## Troubleshooting
 
-`cannonball.log` in the app folder has the game's log. Attach it to
+`cannonball.log` in the `CannonBallDX` folder has the game's log. Attach it to
 reports.
 
 ## Building

@@ -56,6 +56,7 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -256,8 +257,15 @@ static void quit_func(int code)
 
 #ifdef __ANDROID__
 // Folder the player copies ROMs into, as they see it over USB/SideQuest.
+// Game folder: "CannonBallDX" in shared storage when the app has All files
+// access (reachable by WinSCP and file managers), else the app's private
+// external folder (Android/data/...).
+static const char* ANDROID_SHARED_FOLDER = "/storage/emulated/0/CannonBallDX";
+static bool g_android_shared = false;
+
 static std::string android_visible_rom_folder()
 {
+    if (g_android_shared) return "CannonBallDX/roms";
     std::string base = SDL_AndroidGetExternalStoragePath() ? SDL_AndroidGetExternalStoragePath() : "";
     const size_t at = base.find("Android/data/");
     if (at != std::string::npos) base = base.substr(at);
@@ -279,7 +287,11 @@ static void show_rom_load_error()
             "",
             folder,
             "",
-            "USE SIDEQUEST OR A USB CABLE, THEN START AGAIN.",
+            "USE WINSCP, A FILE MANAGER OR SIDEQUEST,",
+            "THEN START AGAIN.",
+            "",
+            g_android_shared ? "" : "TIP: ALLOW ALL FILES ACCESS FOR THIS APP TO",
+            g_android_shared ? "" : "USE THE FOLDER CANNONBALLDX INSTEAD.",
             "",
             "PRESS ANY BUTTON TO CLOSE",
         });
@@ -1187,19 +1199,62 @@ static void android_log_output(void* userdata, int category, SDL_LogPriority pri
 //   cannonball.log   console output, for troubleshooting
 static void android_prepare_files()
 {
-    const char* base = SDL_AndroidGetExternalStoragePath();
-    if (!base || chdir(base) != 0)
+    const char* priv = SDL_AndroidGetExternalStoragePath();
+    std::string base = priv ? priv : "";
+
+    // Shared folder, if All files access is granted (test by writing).
+    mkdir(ANDROID_SHARED_FOLDER, 0777);
+    const std::string probe = std::string(ANDROID_SHARED_FOLDER) + "/.write_test";
+    if (FILE* t = std::fopen(probe.c_str(), "wb"))
     {
-        SDL_Log("CannonBall: no external storage path");
+        std::fclose(t);
+        std::remove(probe.c_str());
+        g_android_shared = true;
+        // First use: bring over what is already in the private folder
+        // (settings, ROMs, cabinet model, wheel picture). Existing files win.
+        if (priv)
+        {
+            namespace fs = std::filesystem;
+            std::error_code ec;
+            const fs::path from(priv), to(ANDROID_SHARED_FOLDER);
+            for (fs::recursive_directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec))
+            {
+                const fs::path rel = fs::relative(it->path(), from, ec);
+                if (ec || rel.empty()) { ec.clear(); continue; }
+                const std::string first = rel.begin()->string();
+                if (first == "res" || first == "cannonball.log" || first == "roms_old")
+                {
+                    if (it->is_directory()) it.disable_recursion_pending();
+                    continue;
+                }
+                if (!it->is_regular_file()) continue;
+                const fs::path dest = to / rel;
+                if (fs::exists(dest, ec)) { ec.clear(); continue; }
+                fs::create_directories(dest.parent_path(), ec);
+                ec.clear();
+                fs::copy_file(it->path(), dest, ec);
+                ec.clear();
+            }
+        }
+        base = ANDROID_SHARED_FOLDER;
+    }
+
+    if (base.empty() || chdir(base.c_str()) != 0)
+    {
+        SDL_Log("CannonBall: no storage folder");
         return;
     }
-    mkdir("res", 0755);
-    mkdir("roms", 0755);
+    // Folders the player copies into (ROMs) must stay writable for other
+    // tools (SideQuest, adb) too, not just this app.
+    mkdir("res", 0777);
+    mkdir("roms", 0777);
+    chmod("roms", 0777);
 
     if (std::freopen("cannonball.log", "w", stdout)) std::setvbuf(stdout, nullptr, _IOLBF, 0);
     if (std::freopen("cannonball.log", "a", stderr)) std::setvbuf(stderr, nullptr, _IONBF, 0);
     SDL_LogGetOutputFunction(&g_default_log, &g_default_log_data);
     SDL_LogSetOutputFunction(android_log_output, nullptr);
+    SDL_Log("CannonBall: game folder %s", base.c_str());
 
     // Relative paths that aren't on disk are read from the APK's assets.
     static const char* const files[] = {
