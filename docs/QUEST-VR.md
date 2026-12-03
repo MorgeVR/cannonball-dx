@@ -119,7 +119,7 @@ in the `CannonBallDX` folder:
 
 ### Custom wheel picture
 
-The wheel is a picture (`res/vr_wheel.bmp`, plain centre). To use your own,
+The wheel is a picture (`res/vr_wheel.bmp`). To use your own,
 put a square 32-bit BMP with transparency named `wheel.bmp` in the
 `CannonBallDX` folder. The wheel turns with
 your steering, so keep the wheel centred in the picture.
