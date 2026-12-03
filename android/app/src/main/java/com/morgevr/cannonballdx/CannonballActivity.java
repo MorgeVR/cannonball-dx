@@ -9,6 +9,8 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.util.Log;
 
+import java.io.File;
+
 import org.libsdl.app.SDLActivity;
 
 /**
@@ -34,6 +36,19 @@ public class CannonballActivity extends SDLActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         askForFilesAccess();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        makeSharedFolders();
+    }
+
+    /** Create CannonBallDX and CannonBallDX/roms as soon as access is allowed. */
+    private void makeSharedFolders() {
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) return;
+        File roms = new File(Environment.getExternalStorageDirectory(), "CannonBallDX/roms");
+        if (!roms.isDirectory() && !roms.mkdirs()) Log.w(TAG, "Cannot create " + roms);
     }
 
     private void askForFilesAccess() {
