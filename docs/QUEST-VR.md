@@ -167,7 +167,10 @@ git clone --depth 1 -b release-2.30.12 https://github.com/libsdl-org/SDL.git and
 cd android && gradle assembleRelease
 ```
 
-The build signs with `android/quest-sideload.keystore`, a key made only for
-sideloading this app, so updates install over each other. Its password is
-in `android/app/build.gradle`; set `CB_KEYSTORE`, `CB_KEYSTORE_PASSWORD`,
-`CB_KEY_ALIAS` and `CB_KEY_PASSWORD` to sign with your own key instead.
+Official releases are signed with the project's private key, held as the
+GitHub secrets `CB_KEYSTORE_BASE64` (the keystore, base64) and
+`CB_KEYSTORE_PASSWORD`. Builds without them (forks, local builds) are signed
+with Android's debug key: they install fine, but cannot update a release
+install (uninstall it first; the `CannonBallDX` folder is kept). Locally,
+set `CB_KEYSTORE` (path) and `CB_KEYSTORE_PASSWORD` to sign with your own
+key (alias `cannonballdx`, or set `CB_KEY_ALIAS` / `CB_KEY_PASSWORD`).

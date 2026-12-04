@@ -10,10 +10,13 @@ if (!sdlDir.exists()) {
         "  git clone --depth 1 -b release-2.30.12 https://github.com/libsdl-org/SDL.git android/SDL")
 }
 
-// Fixed signing key so each build installs over the previous one (keeping
-// the ROMs and settings in the app's folder). Override with environment
-// variables to use a private key instead.
-def ksFile = System.getenv("CB_KEYSTORE") ?: "${rootDir}/quest-sideload.keystore"
+// Release signing: the private key comes from the environment (in CI from
+// the repository secrets CB_KEYSTORE_BASE64 / CB_KEYSTORE_PASSWORD). Without
+// it the APK is signed with Android's throwaway debug key, which cannot
+// update an installed release.
+def ksFile = System.getenv("CB_KEYSTORE")
+def ksPassword = System.getenv("CB_KEYSTORE_PASSWORD")
+def hasReleaseKey = ksFile && ksPassword && file(ksFile).exists()
 
 android {
     namespace 'com.morgevr.cannonballdx'
@@ -44,21 +47,20 @@ android {
     }
 
     signingConfigs {
-        sideload {
-            storeFile file(ksFile)
-            storePassword = System.getenv("CB_KEYSTORE_PASSWORD") ?: "cannonball-sideload"
-            keyAlias = System.getenv("CB_KEY_ALIAS") ?: "cannonball"
-            keyPassword = System.getenv("CB_KEY_PASSWORD") ?: "cannonball-sideload"
+        if (hasReleaseKey) {
+            releaseKey {
+                storeFile file(ksFile)
+                storePassword = ksPassword
+                keyAlias = System.getenv("CB_KEY_ALIAS") ?: "cannonballdx"
+                keyPassword = System.getenv("CB_KEY_PASSWORD") ?: ksPassword
+            }
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig signingConfigs.sideload
-        }
-        debug {
-            signingConfig signingConfigs.sideload
+            signingConfig = hasReleaseKey ? signingConfigs.releaseKey : signingConfigs.debug
         }
     }
 
