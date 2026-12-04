@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - master
+      - quest-vr
   pull_request:
     branches:
       - master
