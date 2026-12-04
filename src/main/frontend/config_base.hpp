@@ -154,6 +154,8 @@ struct video_settings_t
     int vr_seat_height = 0;      // VR cabinet: eye height adjustment (cm)
     int vr_seat_forward = 0;     // VR cabinet: eye forward adjustment (cm)
     int vr_room_light = 2;       // VR cabinet: room lighting 0 (dark) .. 4 (bright)
+    int vr_rumble = 2;           // VR controller rumble: 0 off, 1 low, 2 medium, 3 high
+    int vr_rumble_engine = 1;    // VR: faint engine vibration rising with speed
     int vr_sky = 0;              // VR background: 0 dark, 1 skybox panorama
     int vr_sky_yaw = 0;          // VR skybox rotation (degrees)
     int vr_sky_bright = 100;     // VR skybox brightness (%)

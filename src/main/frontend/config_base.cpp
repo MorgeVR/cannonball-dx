@@ -256,6 +256,8 @@ void Config::load()
     video.vr_room_light      = std::clamp(cfg.get_int("video.vr.room_light",      2), 0, 4);
     video.vr_pc_flip         = cfg.get_int("video.vr.pc_flip",                    1) ? 1 : 0;
     video.vr_sky             = cfg.get_int("video.vr.sky",                        0) ? 1 : 0;
+    video.vr_rumble          = std::clamp(cfg.get_int("video.vr.rumble",          2), 0, 3);
+    video.vr_rumble_engine   = cfg.get_int("video.vr.rumble_engine",              1) ? 1 : 0;
     video.vr_sky_yaw         = ((cfg.get_int("video.vr.sky_yaw", 0) % 360) + 360) % 360;
     video.vr_sky_bright      = std::clamp(cfg.get_int("video.vr.sky_brightness",  100), 20, 200);
     video.vsync         = cfg.get_int("video.vsync",           0); // Default OFF; user setting still takes precedence
@@ -509,6 +511,8 @@ bool Config::save()
     cfg.put_int("video.vr.room_light",          video.vr_room_light);      // VR cabinet room light 0-4
     cfg.put_int("video.vr.pc_flip",             video.vr_pc_flip);         // PC VR image orientation fix
     cfg.put_int("video.vr.sky",                 video.vr_sky);             // VR background: 0 dark, 1 skybox
+    cfg.put_int("video.vr.rumble",              video.vr_rumble);          // VR rumble 0 off .. 3 high
+    cfg.put_int("video.vr.rumble_engine",       video.vr_rumble_engine);   // VR engine vibration on/off
     cfg.put_int("video.vr.sky_yaw",             video.vr_sky_yaw);         // VR skybox rotation (degrees)
     cfg.put_int("video.vr.sky_brightness",      video.vr_sky_bright);      // VR skybox brightness (%)
     cfg.put_int("video.x_offset",           video.x_offset);      // X offset

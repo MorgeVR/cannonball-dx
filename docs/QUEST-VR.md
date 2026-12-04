@@ -117,6 +117,8 @@ in the `CannonBallDX` folder:
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
 | `video.vr.view` | 0 | 0 = big screen, 1 = arcade cabinet (see below) |
+| `video.vr.rumble` | 2 | Controller rumble: 0 off, 1 low, 2 medium, 3 high |
+| `video.vr.rumble_engine` | 1 | Faint engine vibration rising with speed (0 = off) |
 | `video.vr.sky` | 0 | Background: 0 = dark, 1 = skybox panorama |
 | `video.vr.sky_yaw` | 0 | Skybox rotation, degrees |
 | `video.vr.sky_brightness` | 100 | Skybox brightness, percent |

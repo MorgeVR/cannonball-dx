@@ -95,30 +95,13 @@ namespace gamepad_rumble
         return result;
     }
 
-    // Central SDL GameController rumble mixer. During gameplay the incoming
-    // legacy cabinet-motor request is deliberately ignored: rumble is derived
-    // directly from game state so wheel FFB can never suppress pad effects.
-    inline int dispatch(
-        SDL_GameController* controller,
-        Uint16 low_frequency,
-        Uint16 high_frequency,
-        Uint32 duration_ms)
+    // Gameplay rumble from the game state, at the given master strength
+    // (0..65535): low/high frequency motor levels. Used by gamepads (below)
+    // and by VR controllers. Call only during gameplay (STATE_GAME).
+    inline void compute(Uint16 master, Uint16& out_low, Uint16& out_high)
     {
         using namespace detail;
-
-        // Outside gameplay retain normal stop/probe behaviour.
-        if (!enabled || cannonball::state != cannonball::STATE_GAME)
-        {
-            reset_tracking();
-            return write_rumble(
-                controller,
-                enabled ? low_frequency : 0,
-                enabled ? high_frequency : 0,
-                enabled ? duration_ms : 0);
-        }
-
         const Uint32 now = SDL_GetTicks();
-        const Uint16 master = master_intensity();
 
         // ------------------------------------------------------------
         // Music selection. Read the real selector position rather than the
@@ -215,9 +198,8 @@ namespace gamepad_rumble
         last_collision_skid = ocrash.skid_counter;
 
         // No dependency on D_MOTOR or the current FFB output mode from here on.
-        Uint16 out_low = 0;
-        Uint16 out_high = 0;
-        Uint32 out_duration = 45;
+        out_low = 0;
+        out_high = 0;
 
         // Priority: crash > traffic > shift > music > start > offroad > skid.
         if (master > 0 && ocrash.crash_counter > 0)
@@ -316,6 +298,34 @@ namespace gamepad_rumble
             out_low = 0;
             out_high = master;
         }
+
+    }
+
+    // Central SDL GameController rumble mixer. During gameplay the incoming
+    // legacy cabinet-motor request is deliberately ignored: rumble is derived
+    // directly from game state so wheel FFB can never suppress pad effects.
+    inline int dispatch(
+        SDL_GameController* controller,
+        Uint16 low_frequency,
+        Uint16 high_frequency,
+        Uint32 duration_ms)
+    {
+        using namespace detail;
+
+        // Outside gameplay retain normal stop/probe behaviour.
+        if (!enabled || cannonball::state != cannonball::STATE_GAME)
+        {
+            reset_tracking();
+            return write_rumble(
+                controller,
+                enabled ? low_frequency : 0,
+                enabled ? high_frequency : 0,
+                enabled ? duration_ms : 0);
+        }
+
+        Uint16 out_low = 0, out_high = 0;
+        compute(master_intensity(), out_low, out_high);
+        const Uint32 out_duration = 45;
 
         return write_rumble(
             controller,

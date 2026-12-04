@@ -62,6 +62,8 @@
 #include "main.hpp"
 #include "frontend/config.hpp"
 #include "sdl2/input.hpp"
+#include "sdl2/gamepad_rumble_state.hpp"   // gameplay rumble mixer (shared with gamepads)
+#include "engine/outrun.hpp"
 
 namespace vr_bridge
 {
@@ -216,6 +218,7 @@ namespace
         Wheel wheel;
         bool key_state[20] = {};        // last state sent per Input::presses
         bool sticks_dir[4] = {};        // menu stick directions, with hysteresis
+        bool rumbling = false;          // haptics currently playing
     };
 
     Context ctx;
@@ -1745,11 +1748,14 @@ std::string cabinet_state()
 
 bool exit_requested() { return ctx.exit_requested; }
 
+static void apply_rumble(bool in_game);
+
 void update_controls()
 {
     if (!focused())
     {
         release_all_keys();
+        ctx.rumbling = false;   // the runtime stops haptics for an unfocused app
         return;
     }
 
@@ -1797,6 +1803,60 @@ void update_controls()
     set_key(Input::RIGHT, dir(ctx.sticks_dir[1],  sx) && nav);
     set_key(Input::UP,    dir(ctx.sticks_dir[2],  sy) && nav);
     set_key(Input::DOWN,  dir(ctx.sticks_dir[3], -sy) && nav);
+
+    apply_rumble(in_game);
+}
+
+// Controller rumble: the game's gamepad rumble effects (crashes, traffic,
+// gear changes, music dial, start-line revs, off-road, skids), plus an
+// optional faint engine buzz rising with speed. Both hands.
+static void apply_rumble(bool in_game)
+{
+    static const float strength[] = { 0.0f, 0.4f, 0.7f, 1.0f };   // OFF, LOW, MEDIUM, HIGH
+    const int level = std::clamp(config.video.vr_rumble, 0, 3);
+    const bool playing = in_game && outrun.game_state >= GS_MUSIC && outrun.game_state <= GS_BONUS;
+
+    float amp = 0.0f;
+    if (playing && level > 0)
+    {
+        Uint16 low = 0, high = 0;
+        gamepad_rumble::compute(65535, low, high);
+        amp = std::max(low, high) / 65535.0f;
+        if (amp <= 0.0f && config.video.vr_rumble_engine && outrun.game_state == GS_INGAME &&
+            oferrari.wheel_state == OFerrari::WHEELS_ON)
+        {
+            const int speed = std::clamp(static_cast<int>(oinitengine.car_increment >> 16), 0, 0x126);
+            if (speed > 4) amp = 0.04f + 0.10f * speed / 0x126;
+        }
+        amp *= strength[level];
+    }
+
+    if (amp > 0.01f)
+    {
+        XrHapticVibration vib{ XR_TYPE_HAPTIC_VIBRATION };
+        vib.duration = 80000000;                    // 80 ms, renewed every frame
+        vib.frequency = XR_FREQUENCY_UNSPECIFIED;
+        vib.amplitude = std::min(amp, 1.0f);
+        for (const Hand& h : ctx.hands)
+        {
+            XrHapticActionInfo hi{ XR_TYPE_HAPTIC_ACTION_INFO };
+            hi.action = ctx.a_haptic;
+            hi.subactionPath = h.path;
+            xrApplyHapticFeedback(ctx.session, &hi, reinterpret_cast<const XrHapticBaseHeader*>(&vib));
+        }
+        ctx.rumbling = true;
+    }
+    else if (ctx.rumbling)
+    {
+        for (const Hand& h : ctx.hands)
+        {
+            XrHapticActionInfo hi{ XR_TYPE_HAPTIC_ACTION_INFO };
+            hi.action = ctx.a_haptic;
+            hi.subactionPath = h.path;
+            xrStopHapticFeedback(ctx.session, &hi);
+        }
+        ctx.rumbling = false;
+    }
 }
 
 bool begin_image(int frame_width, int frame_height)

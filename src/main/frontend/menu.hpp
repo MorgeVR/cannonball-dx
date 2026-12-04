@@ -205,7 +205,7 @@ protected:
     // Adjustable rows of the VR page, in order; then RESET and BACK.
     enum VrRow { VR_VIEW, VR_SKY, VR_SKY_YAW, VR_SKY_BRIGHT, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_SCREEN_DISTANCE, VR_SCREEN_SIZE,
                  VR_SCREEN_HEIGHT, VR_SWAP_EYES, VR_REFRESH, VR_SHOW_WHEEL, VR_WHEEL_DISTANCE,
-                 VR_WHEEL_HEIGHT, VR_WHEEL_SIZE, VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_ROWS };
+                 VR_WHEEL_HEIGHT, VR_WHEEL_SIZE, VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_RUMBLE, VR_RUMBLE_ENGINE, VR_ROWS };
 
     static std::string vr_metres(int cm)
     {
@@ -255,6 +255,12 @@ protected:
             case VR_WHEEL_TILT:      return "WHEEL TILT " + std::to_string(v.vr_wheel_tilt) + " DEG";
             case VR_TURN_TWO:        return "TURN 2 HANDS " + std::to_string(v.vr_wheel_lock) + " DEG";
             case VR_TURN_ONE:        return "TURN 1 HAND " + std::to_string(v.vr_wheel_lock_one) + " DEG";
+            case VR_RUMBLE:
+            {
+                static const char* names[] = { "OFF", "LOW", "MEDIUM", "HIGH" };
+                return std::string("RUMBLE ") + names[std::clamp(v.vr_rumble, 0, 3)];
+            }
+            case VR_RUMBLE_ENGINE:   return "ENGINE RUMBLE " + on_off(v.vr_rumble_engine);
             default:                 return "";
         }
     }
@@ -275,7 +281,7 @@ protected:
                 break;
             case VR_PAGE_WHEEL:
                 vr_items = { VR_SHOW_WHEEL, VR_WHEEL_DISTANCE, VR_WHEEL_HEIGHT, VR_WHEEL_SIZE,
-                             VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_BACK };
+                             VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_RUMBLE, VR_RUMBLE_ENGINE, VR_BACK };
                 break;
             default:
                 vr_items = { VR_VIEW, VR_SKY, VR_SKY_YAW, VR_SKY_BRIGHT, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD,
@@ -292,7 +298,7 @@ protected:
             switch (item)
             {
                 case VR_OPEN_SCREEN: menu_vr.push_back("BIG SCREEN SETTINGS"); break;
-                case VR_OPEN_WHEEL:  menu_vr.push_back("STEERING WHEEL SETTINGS"); break;
+                case VR_OPEN_WHEEL:  menu_vr.push_back("WHEEL AND RUMBLE SETTINGS"); break;
                 case VR_RESET:       menu_vr.push_back("RESET TO DEFAULTS"); break;
                 case VR_BACK:        menu_vr.push_back(ENTRY_BACK); break;
                 default:             menu_vr.push_back(vr_row_text(item)); break;
@@ -352,6 +358,8 @@ protected:
             case VR_WHEEL_TILT:      vr_step(v.vr_wheel_tilt,     direction, 5, 0, 60); break;
             case VR_TURN_TWO:        vr_step(v.vr_wheel_lock,     direction, 10, 30, 450); break;
             case VR_TURN_ONE:        vr_step(v.vr_wheel_lock_one, direction, 5, 20, 180); break;
+            case VR_RUMBLE:          v.vr_rumble = (v.vr_rumble + direction + 4) % 4; break;
+            case VR_RUMBLE_ENGINE:   v.vr_rumble_engine ^= 1; break;
             default: return false;
         }
         vr::apply_settings();
@@ -372,6 +380,7 @@ protected:
         v.vr_wheel_show = 1; v.vr_wheel_distance = 42; v.vr_wheel_height = -32;
         v.vr_wheel_size = 36; v.vr_wheel_tilt = 25;
         v.vr_wheel_lock = 90; v.vr_wheel_lock_one = 70;
+        v.vr_rumble = 2; v.vr_rumble_engine = 1;
         vr::apply_settings();
     }
 
