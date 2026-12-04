@@ -573,8 +573,8 @@ bool RenderSurface::init_sdl(int video_mode)
     // --------------------------------------------------------
     SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");   // tell SDL to prefer ANGLE/GLES
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
-#ifdef __ANDROID__
-    // Quest (OpenXR) requires an OpenGL ES 3 context. ES 3 runs the same
+#if defined(__ANDROID__) || defined(CB_OPENXR)
+    // VR (OpenXR) builds use an OpenGL ES 3 context. ES 3 runs the same
     // GLSL ES 1.00 shaders as the desktop ES 2 path.
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,   3);
 #else

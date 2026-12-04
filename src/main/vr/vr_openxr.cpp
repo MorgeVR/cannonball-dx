@@ -1,7 +1,17 @@
 /***************************************************************************
-    VR headset support for Meta Quest (OpenXR on Android). See vr.hpp.
+    VR headset support through OpenXR. See vr.hpp.
 
-    - Session on the game's own EGL context (created by SDL).
+    Meta Quest (Android): session on the game's own EGL context (SDL's),
+    rendering straight into the swapchain images.
+
+    PC VR (Windows): the game's GL ES context runs on ANGLE (Direct3D 11).
+    The session uses ANGLE's D3D11 device; GL draws into ordinary GL
+    targets, which are copied (flipped: GL and D3D count rows from opposite
+    ends) into a D3D texture that ANGLE can also see as a GL texture, then
+    copied into the runtime's swapchain image. The runtime's calls run in a
+    separate D3D11 context state so ANGLE's cached state stays valid.
+
+    Both:
     - One swapchain holding the packed stereo frame; two quad layers show
       each eye's half to that eye on a large screen in front of the player.
     - Headset at 120 Hz where available: the 60 fps game then shows each
@@ -12,15 +22,30 @@
 
 #ifdef CB_OPENXR
 
+#ifdef __ANDROID__
 #include <jni.h>
+#endif
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d11_1.h>
+#include <dxgi.h>
+#endif
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <SDL.h>
 #include <SDL_system.h>
 #include <GLES3/gl3.h>
 #include <GLES2/gl2ext.h>
 
+#ifdef __ANDROID__
 #define XR_USE_PLATFORM_ANDROID
 #define XR_USE_GRAPHICS_API_OPENGL_ES
+#else
+#define XR_USE_PLATFORM_WIN32
+#define XR_USE_GRAPHICS_API_D3D11
+#endif
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 
@@ -54,6 +79,23 @@ namespace vr_bridge
 #define GL_FRAMEBUFFER_SRGB_EXT 0x8DB9
 #endif
 
+#ifdef _WIN32
+// ANGLE EGL extensions (EGL_EXT_device_query, EGL_ANGLE_device_d3d,
+// EGL_ANGLE_d3d_texture_client_buffer), declared here to avoid depending on
+// which ANGLE headers are installed.
+#ifndef EGL_DEVICE_EXT
+#define EGL_DEVICE_EXT 0x322C
+#endif
+#ifndef EGL_D3D11_DEVICE_ANGLE
+#define EGL_D3D11_DEVICE_ANGLE 0x33A1
+#endif
+#ifndef EGL_D3D_TEXTURE_ANGLE
+#define EGL_D3D_TEXTURE_ANGLE 0x33A3
+#endif
+typedef EGLBoolean (EGLAPIENTRY* PFN_cb_eglQueryDisplayAttribEXT)(EGLDisplay, EGLint, EGLAttrib*);
+typedef EGLBoolean (EGLAPIENTRY* PFN_cb_eglQueryDeviceAttribEXT)(void*, EGLint, EGLAttrib*);
+#endif
+
 namespace vr
 {
 namespace
@@ -79,11 +121,41 @@ namespace
         XrSpace space = XR_NULL_HANDLE;
     };
 
+    // One OpenXR swapchain and what GL draws into for it.
+    struct Chain
+    {
+        XrSwapchain sc = XR_NULL_HANDLE;
+        int w = 0, h = 0;
+        int64_t format = 0;
+        bool acquired = false;
+        uint32_t index = 0;
+        int samples = 1;               // MSAA
+        GLuint depth = 0;              // depth renderbuffer, if asked for
+#ifdef __ANDROID__
+        std::vector<XrSwapchainImageOpenGLESKHR> images;
+        std::vector<GLuint> fbos;      // one per image
+#else
+        std::vector<XrSwapchainImageD3D11KHR> images;
+        GLuint draw_fbo = 0, draw_color = 0;      // GL draws here
+        GLuint resolve_fbo = 0, resolve_tex = 0;  // GL view of the staging texture
+        ID3D11Texture2D* staging = nullptr;
+        EGLSurface pbuffer = EGL_NO_SURFACE;
+#endif
+    };
+
     struct Context
     {
-        // Android
+#ifdef __ANDROID__
         JavaVM* vm = nullptr;
         jobject activity = nullptr;     // global ref
+#endif
+#ifdef _WIN32
+        ID3D11Device* d3d = nullptr;               // ANGLE's (not owned)
+        ID3D11DeviceContext1* d3d_ctx = nullptr;   // owned reference
+        ID3DDeviceContextState* xr_state = nullptr;   // D3D state the runtime may change
+        EGLDisplay egl_dpy = EGL_NO_DISPLAY;
+        EGLConfig pbuffer_config = nullptr;
+#endif
 
         // OpenXR core
         XrInstance instance = XR_NULL_HANDLE;
@@ -101,40 +173,28 @@ namespace
         EGLContext egl_context = EGL_NO_CONTEXT;
         EGLSurface egl_surface = EGL_NO_SURFACE;
 
-        // Swapchain (packed stereo frame)
-        XrSwapchain swapchain = XR_NULL_HANDLE;
-        int sw_width = 0, sw_height = 0;
-        int64_t sw_format = 0;
-        std::vector<XrSwapchainImageOpenGLESKHR> images;
-        std::vector<GLuint> fbos;
-        uint32_t acquired = 0;
-        bool image_acquired = false;
+        // Screen swapchain (packed stereo frame)
+        Chain screen;
         bool image_ready = false;       // a released image exists to show
         bool srgb_write_control = false;
         int frame_w = 0, frame_h = 0;   // game frame the image holds
 
         // Steering wheel image (static swapchain, loaded once)
-        XrSwapchain wheel_swapchain = XR_NULL_HANDLE;
-        int wheel_w = 0, wheel_h = 0;
+        Chain wheel_chain;
         bool wheel_tried = false;
         bool wheel_preview = false;
 
         // Cabinet view: one swapchain per eye, rendered by us, shown as a
         // projection layer. The game frame goes into our own texture.
-        struct Eye
-        {
-            XrSwapchain swapchain = XR_NULL_HANDLE;
-            std::vector<XrSwapchainImageOpenGLESKHR> images;
-            std::vector<GLuint> fbos;
-        } eyes[2];
+        Chain eyes[2];
         int eye_w = 0, eye_h = 0;
-        int64_t eye_format = 0;
-        GLuint eye_depth = 0;
         bool eye_msaa = false;
         bool eyes_failed = false;
         GLuint game_fbo = 0, game_tex = 0;
         int game_w = 0, game_h = 0;
         bool game_in_texture = false;   // this frame's game image went to game_tex
+        GLuint last_src_fbo = 0;        // last game image, for the desktop mirror
+        int last_src_w = 0, last_src_h = 0;
 
         // Frame timing
         XrFrameState frame_state{ XR_TYPE_FRAME_STATE };
@@ -181,6 +241,7 @@ namespace
         return ok(xrGetInstanceProcAddr(ctx.instance, name, reinterpret_cast<PFN_xrVoidFunction*>(&fn)), name);
     }
 
+#ifdef __ANDROID__
     bool android_handles()
     {
         if (ctx.vm && ctx.activity) return true;
@@ -215,6 +276,10 @@ namespace
         loader_initialised = true;
         return true;
     }
+#else
+    bool android_handles() { return true; }
+    bool init_loader() { return true; }
+#endif
 
     bool has_extension(const std::vector<XrExtensionProperties>& exts, const char* name)
     {
@@ -230,8 +295,12 @@ namespace
         std::vector<XrExtensionProperties> exts(count, { XR_TYPE_EXTENSION_PROPERTIES });
         xrEnumerateInstanceExtensionProperties(nullptr, count, &count, exts.data());
 
+#ifdef __ANDROID__
         std::vector<const char*> enable = { XR_KHR_ANDROID_CREATE_INSTANCE_EXTENSION_NAME,
                                             XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME };
+#else
+        std::vector<const char*> enable = { XR_KHR_D3D11_ENABLE_EXTENSION_NAME };
+#endif
         for (const char* e : enable)
         {
             if (!has_extension(exts, e))
@@ -243,12 +312,13 @@ namespace
         ctx.has_refresh_ext = has_extension(exts, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
         if (ctx.has_refresh_ext) enable.push_back(XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME);
 
+        XrInstanceCreateInfo ci{ XR_TYPE_INSTANCE_CREATE_INFO };
+#ifdef __ANDROID__
         XrInstanceCreateInfoAndroidKHR android{ XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR };
         android.applicationVM = ctx.vm;
         android.applicationActivity = ctx.activity;
-
-        XrInstanceCreateInfo ci{ XR_TYPE_INSTANCE_CREATE_INFO };
         ci.next = &android;
+#endif
         SDL_strlcpy(ci.applicationInfo.applicationName, "CannonBall DX VR", XR_MAX_APPLICATION_NAME_SIZE);
         ci.applicationInfo.applicationVersion = 1;
         SDL_strlcpy(ci.applicationInfo.engineName, "CannonBall", XR_MAX_ENGINE_NAME_SIZE);
@@ -264,9 +334,24 @@ namespace
 
         XrSystemGetInfo si{ XR_TYPE_SYSTEM_GET_INFO };
         si.formFactor = XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY;
-        return ok(xrGetSystem(ctx.instance, &si, &ctx.system), "xrGetSystem");
+        if (!ok(xrGetSystem(ctx.instance, &si, &ctx.system), "xrGetSystem")) return false;
+
+        XrInstanceProperties ip{ XR_TYPE_INSTANCE_PROPERTIES };
+        if (XR_SUCCEEDED(xrGetInstanceProperties(ctx.instance, &ip)))
+            SDL_Log("VR: runtime %s %u.%u.%u", ip.runtimeName, XR_VERSION_MAJOR(ip.runtimeVersion),
+                    XR_VERSION_MINOR(ip.runtimeVersion), XR_VERSION_PATCH(ip.runtimeVersion));
+        return true;
     }
 
+    void finish_session_setup()
+    {
+        XrReferenceSpaceCreateInfo rs{ XR_TYPE_REFERENCE_SPACE_CREATE_INFO };
+        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+        rs.poseInReferenceSpace.orientation.w = 1.0f;
+        ok(xrCreateReferenceSpace(ctx.session, &rs, &ctx.local), "local space");
+    }
+
+#ifdef __ANDROID__
     bool create_session(EGLDisplay display, EGLContext context)
     {
         PFN_xrGetOpenGLESGraphicsRequirementsKHR get_req = nullptr;
@@ -294,26 +379,150 @@ namespace
         sci.next = &binding;
         sci.systemId = ctx.system;
         if (!ok(xrCreateSession(ctx.instance, &sci, &ctx.session), "xrCreateSession")) return false;
-
-        XrReferenceSpaceCreateInfo rs{ XR_TYPE_REFERENCE_SPACE_CREATE_INFO };
-        rs.referenceSpaceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
-        rs.poseInReferenceSpace.orientation.w = 1.0f;
-        if (!ok(xrCreateReferenceSpace(ctx.session, &rs, &ctx.local), "local space")) return false;
+        finish_session_setup();
+        if (ctx.local == XR_NULL_HANDLE) return false;
 
         const char* exts = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
         ctx.srgb_write_control = exts && std::strstr(exts, "GL_EXT_sRGB_write_control");
         return true;
     }
-
-    void destroy_swapchain()
+#else
+    // The runtime's D3D11 calls (acquire/wait/release, xrEndFrame) run in a
+    // separate context state, so ANGLE's cached D3D11 state stays valid.
+    struct RuntimeState
     {
-        if (!ctx.fbos.empty()) glDeleteFramebuffers(static_cast<GLsizei>(ctx.fbos.size()), ctx.fbos.data());
-        ctx.fbos.clear();
-        ctx.images.clear();
-        if (ctx.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(ctx.swapchain);
-        ctx.swapchain = XR_NULL_HANDLE;
-        ctx.sw_width = ctx.sw_height = 0;
-        ctx.image_ready = false;
+        ID3DDeviceContextState* prev = nullptr;
+        RuntimeState()
+        {
+            if (ctx.d3d_ctx && ctx.xr_state) ctx.d3d_ctx->SwapDeviceContextState(ctx.xr_state, &prev);
+        }
+        ~RuntimeState()
+        {
+            if (ctx.d3d_ctx && prev)
+            {
+                ctx.d3d_ctx->SwapDeviceContextState(prev, nullptr);
+                prev->Release();
+            }
+        }
+    };
+
+    bool create_session(EGLDisplay display, EGLContext)
+    {
+        PFN_xrGetD3D11GraphicsRequirementsKHR get_req = nullptr;
+        if (!get_proc("xrGetD3D11GraphicsRequirementsKHR", get_req)) return false;
+        XrGraphicsRequirementsD3D11KHR req{ XR_TYPE_GRAPHICS_REQUIREMENTS_D3D11_KHR };
+        if (!ok(get_req(ctx.instance, ctx.system, &req), "graphics requirements")) return false;
+
+        // ANGLE's D3D11 device, behind the game's EGL display.
+        auto query_display = reinterpret_cast<PFN_cb_eglQueryDisplayAttribEXT>(eglGetProcAddress("eglQueryDisplayAttribEXT"));
+        auto query_device = reinterpret_cast<PFN_cb_eglQueryDeviceAttribEXT>(eglGetProcAddress("eglQueryDeviceAttribEXT"));
+        EGLAttrib device = 0, d3d = 0;
+        if (!query_display || !query_device || !query_display(display, EGL_DEVICE_EXT, &device) || !device ||
+            !query_device(reinterpret_cast<void*>(device), EGL_D3D11_DEVICE_ANGLE, &d3d) || !d3d)
+        {
+            SDL_Log("VR: the GL context is not ANGLE on Direct3D 11");
+            return false;
+        }
+        ctx.d3d = reinterpret_cast<ID3D11Device*>(d3d);
+        ctx.egl_dpy = display;
+
+        // The headset's runtime needs the device on its graphics adapter.
+        IDXGIDevice* dxgi = nullptr;
+        if (SUCCEEDED(ctx.d3d->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgi))))
+        {
+            IDXGIAdapter* adapter = nullptr;
+            if (SUCCEEDED(dxgi->GetAdapter(&adapter)))
+            {
+                DXGI_ADAPTER_DESC desc{};
+                adapter->GetDesc(&desc);
+                if (desc.AdapterLuid.LowPart != req.adapterLuid.LowPart || desc.AdapterLuid.HighPart != req.adapterLuid.HighPart)
+                    SDL_Log("VR: warning: the game runs on a different graphics adapter than the headset's");
+                adapter->Release();
+            }
+            dxgi->Release();
+        }
+        if (ctx.d3d->GetFeatureLevel() < req.minFeatureLevel)
+        {
+            SDL_Log("VR: Direct3D feature level too low for the runtime");
+            return false;
+        }
+
+        ID3D11DeviceContext* immediate = nullptr;
+        ctx.d3d->GetImmediateContext(&immediate);
+        if (immediate)
+        {
+            immediate->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&ctx.d3d_ctx));
+            immediate->Release();
+        }
+        ID3D11Device1* d3d1 = nullptr;
+        if (SUCCEEDED(ctx.d3d->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&d3d1))))
+        {
+            const D3D_FEATURE_LEVEL level = ctx.d3d->GetFeatureLevel();
+            d3d1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device1), nullptr, &ctx.xr_state);
+            d3d1->Release();
+        }
+        if (!ctx.d3d_ctx || !ctx.xr_state)
+        {
+            SDL_Log("VR: Direct3D 11.1 is needed");
+            return false;
+        }
+
+        // EGL config for GL views of D3D textures.
+        const EGLint cfg_attrs[] = { EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
+                                     EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_BIND_TO_TEXTURE_RGBA, EGL_TRUE,
+                                     EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_NONE };
+        EGLint n = 0;
+        if (!eglChooseConfig(display, cfg_attrs, &ctx.pbuffer_config, 1, &n) || n < 1)
+        {
+            SDL_Log("VR: no EGL config for shared textures");
+            return false;
+        }
+
+        XrGraphicsBindingD3D11KHR binding{ XR_TYPE_GRAPHICS_BINDING_D3D11_KHR };
+        binding.device = ctx.d3d;
+        XrSessionCreateInfo sci{ XR_TYPE_SESSION_CREATE_INFO };
+        sci.next = &binding;
+        sci.systemId = ctx.system;
+        {
+            RuntimeState rs;
+            if (!ok(xrCreateSession(ctx.instance, &sci, &ctx.session), "xrCreateSession")) return false;
+        }
+        finish_session_setup();
+        return ctx.local != XR_NULL_HANDLE;
+    }
+#endif
+
+    // ------------------------------------------------------------------------
+    // Swapchains
+    // ------------------------------------------------------------------------
+    // A GL extension is offered by the current context.
+    bool has_gl_ext(const char* name)
+    {
+        GLint n = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+        for (GLint i = 0; i < n; ++i)
+        {
+            const char* e = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+            if (e && std::strcmp(e, name) == 0) return true;
+        }
+        return false;
+    }
+
+#ifdef __ANDROID__
+    PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC p_fb_tex_ms = nullptr;
+    PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC p_rb_storage_ms = nullptr;
+
+    // 4x MSAA resolved on tile, if the driver offers it (Quest does).
+    bool msaa_available()
+    {
+        if (!p_fb_tex_ms && has_gl_ext("GL_EXT_multisampled_render_to_texture"))
+        {
+            p_fb_tex_ms = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(
+                eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
+            p_rb_storage_ms = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(
+                eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
+        }
+        return p_fb_tex_ms && p_rb_storage_ms;
     }
 
     // The game's pixels (and the cabinet's textures) are gamma encoded. An
@@ -331,43 +540,288 @@ namespace
         if (offered(GL_RGBA8))                                   return GL_RGBA8;
         return formats.empty() ? 0 : formats[0];
     }
-
-    bool create_swapchain(int width, int height)
+#else
+    bool msaa_available()
     {
-        destroy_swapchain();
+        GLint max_samples = 0;
+        glGetIntegerv(GL_MAX_SAMPLES, &max_samples);
+        return max_samples >= 4;
+    }
 
-        ctx.sw_format = choose_format();
-        if (!ctx.sw_format) return false;
+    // The gamma-encoded pixels are copied unchanged into an sRGB swapchain,
+    // which the compositor then reads correctly.
+    int64_t choose_format()
+    {
+        uint32_t count = 0;
+        xrEnumerateSwapchainFormats(ctx.session, 0, &count, nullptr);
+        std::vector<int64_t> formats(count);
+        xrEnumerateSwapchainFormats(ctx.session, count, &count, formats.data());
+        for (int64_t want : { static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM_SRGB), static_cast<int64_t>(DXGI_FORMAT_B8G8R8A8_UNORM_SRGB),
+                              static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM), static_cast<int64_t>(DXGI_FORMAT_B8G8R8A8_UNORM) })
+            if (std::find(formats.begin(), formats.end(), want) != formats.end()) return want;
+        return 0;
+    }
+
+    // Plain (UNORM) format of the same family, for our staging texture.
+    DXGI_FORMAT staging_format(int64_t f)
+    {
+        return (f == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || f == DXGI_FORMAT_B8G8R8A8_UNORM)
+               ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
+    }
+#endif
+
+    void chain_destroy(Chain& c)
+    {
+#ifdef __ANDROID__
+        if (!c.fbos.empty()) glDeleteFramebuffers(static_cast<GLsizei>(c.fbos.size()), c.fbos.data());
+#else
+        if (c.draw_fbo) glDeleteFramebuffers(1, &c.draw_fbo);
+        if (c.draw_color) glDeleteRenderbuffers(1, &c.draw_color);
+        if (c.resolve_fbo) glDeleteFramebuffers(1, &c.resolve_fbo);
+        if (c.pbuffer != EGL_NO_SURFACE)
+        {
+            eglReleaseTexImage(ctx.egl_dpy, c.pbuffer, EGL_BACK_BUFFER);
+            eglDestroySurface(ctx.egl_dpy, c.pbuffer);
+        }
+        if (c.resolve_tex) glDeleteTextures(1, &c.resolve_tex);
+        if (c.staging) c.staging->Release();
+#endif
+        if (c.depth) glDeleteRenderbuffers(1, &c.depth);
+        if (c.sc != XR_NULL_HANDLE) xrDestroySwapchain(c.sc);
+        c = Chain{};
+    }
+
+    bool fbo_complete(const char* what)
+    {
+        const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        if (!complete) SDL_Log("VR: %s framebuffer incomplete", what);
+        return complete;
+    }
+
+    // static_image: written once with chain_upload (no GL drawing).
+    bool chain_create(Chain& c, int w, int h, bool depth, bool msaa, bool static_image, const char* what)
+    {
+        chain_destroy(c);
+        c.format = choose_format();
+        if (!c.format) return false;
 
         XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
-        sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-        sci.format = ctx.sw_format;
+        sci.createFlags = static_image ? XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT : 0;
+        sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT |
+                         XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT;
+        sci.format = c.format;
         sci.sampleCount = 1;
-        sci.width = static_cast<uint32_t>(width);
-        sci.height = static_cast<uint32_t>(height);
+        sci.width = static_cast<uint32_t>(w);
+        sci.height = static_cast<uint32_t>(h);
         sci.faceCount = 1;
         sci.arraySize = 1;
         sci.mipCount = 1;
-        if (!ok(xrCreateSwapchain(ctx.session, &sci, &ctx.swapchain), "xrCreateSwapchain")) return false;
+        if (!ok(xrCreateSwapchain(ctx.session, &sci, &c.sc), what)) return false;
+        c.w = w;
+        c.h = h;
+        c.samples = (msaa && msaa_available()) ? 4 : 1;
 
         uint32_t n = 0;
-        xrEnumerateSwapchainImages(ctx.swapchain, 0, &n, nullptr);
-        ctx.images.assign(n, { XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR });
-        xrEnumerateSwapchainImages(ctx.swapchain, n, &n,
-                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(ctx.images.data()));
-        ctx.fbos.assign(n, 0);
-        glGenFramebuffers(static_cast<GLsizei>(n), ctx.fbos.data());
-        for (uint32_t i = 0; i < n; ++i)
+        xrEnumerateSwapchainImages(c.sc, 0, &n, nullptr);
+#ifdef __ANDROID__
+        c.images.assign(n, { XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR });
+#else
+        c.images.assign(n, { XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR });
+#endif
+        xrEnumerateSwapchainImages(c.sc, n, &n, reinterpret_cast<XrSwapchainImageBaseHeader*>(c.images.data()));
+        if (static_image) depth = false;
+
+        if (depth)
         {
-            glBindFramebuffer(GL_FRAMEBUFFER, ctx.fbos[i]);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ctx.images[i].image, 0);
+            glGenRenderbuffers(1, &c.depth);
+            glBindRenderbuffer(GL_RENDERBUFFER, c.depth);
+#ifdef __ANDROID__
+            if (c.samples > 1) p_rb_storage_ms(GL_RENDERBUFFER, c.samples, GL_DEPTH_COMPONENT24, w, h);
+#else
+            if (c.samples > 1) glRenderbufferStorageMultisample(GL_RENDERBUFFER, c.samples, GL_DEPTH_COMPONENT24, w, h);
+#endif
+            else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
         }
+
+        bool good = true;
+#ifdef __ANDROID__
+        if (!static_image)
+        {
+            c.fbos.assign(n, 0);
+            glGenFramebuffers(static_cast<GLsizei>(n), c.fbos.data());
+            for (uint32_t i = 0; i < n && good; ++i)
+            {
+                glBindFramebuffer(GL_FRAMEBUFFER, c.fbos[i]);
+                if (c.samples > 1)
+                    p_fb_tex_ms(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c.images[i].image, 0, c.samples);
+                else
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c.images[i].image, 0);
+                if (c.depth) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, c.depth);
+                good = fbo_complete(what);
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+#else
+        D3D11_TEXTURE2D_DESC td{};
+        td.Width = static_cast<UINT>(w);
+        td.Height = static_cast<UINT>(h);
+        td.MipLevels = 1;
+        td.ArraySize = 1;
+        td.Format = staging_format(c.format);
+        td.SampleDesc.Count = 1;
+        td.Usage = D3D11_USAGE_DEFAULT;
+        td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(ctx.d3d->CreateTexture2D(&td, nullptr, &c.staging)))
+        {
+            SDL_Log("VR: %s: cannot create staging texture", what);
+            good = false;
+        }
+        if (good && !static_image)
+        {
+            // GL target with optional MSAA and depth
+            glGenFramebuffers(1, &c.draw_fbo);
+            glGenRenderbuffers(1, &c.draw_color);
+            glBindRenderbuffer(GL_RENDERBUFFER, c.draw_color);
+            if (c.samples > 1) glRenderbufferStorageMultisample(GL_RENDERBUFFER, c.samples, GL_RGBA8, w, h);
+            else glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, w, h);
+            glBindRenderbuffer(GL_RENDERBUFFER, 0);
+            glBindFramebuffer(GL_FRAMEBUFFER, c.draw_fbo);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, c.draw_color);
+            if (c.depth) glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, c.depth);
+            good = fbo_complete(what);
+
+            // GL view of the staging texture
+            const EGLint attrs[] = { EGL_WIDTH, w, EGL_HEIGHT, h, EGL_TEXTURE_FORMAT, EGL_TEXTURE_RGBA,
+                                     EGL_TEXTURE_TARGET, EGL_TEXTURE_2D, EGL_NONE };
+            c.pbuffer = eglCreatePbufferFromClientBuffer(ctx.egl_dpy, EGL_D3D_TEXTURE_ANGLE,
+                                                         reinterpret_cast<EGLClientBuffer>(c.staging),
+                                                         ctx.pbuffer_config, attrs);
+            if (good && c.pbuffer == EGL_NO_SURFACE)
+            {
+                SDL_Log("VR: %s: cannot share the staging texture with GL (0x%x)", what, eglGetError());
+                good = false;
+            }
+            if (good)
+            {
+                GLint prev = 0;
+                glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+                glGenTextures(1, &c.resolve_tex);
+                glBindTexture(GL_TEXTURE_2D, c.resolve_tex);
+                good = eglBindTexImage(ctx.egl_dpy, c.pbuffer, EGL_BACK_BUFFER) == EGL_TRUE;
+                glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
+                glGenFramebuffers(1, &c.resolve_fbo);
+                glBindFramebuffer(GL_FRAMEBUFFER, c.resolve_fbo);
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, c.resolve_tex, 0);
+                good = good && fbo_complete(what);
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+#endif
+        if (!good)
+        {
+            chain_destroy(c);
+            return false;
+        }
+        SDL_Log("VR: %s %dx%d, format 0x%llx%s", what, w, h, static_cast<unsigned long long>(c.format),
+                c.samples > 1 ? ", 4x MSAA" : "");
+        return true;
+    }
+
+    bool chain_acquire(Chain& c)
+    {
+#ifdef _WIN32
+        RuntimeState rs;
+#endif
+        XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
+        if (!ok(xrAcquireSwapchainImage(c.sc, &ai, &c.index), "acquire image")) return false;
+        XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
+        wi.timeout = XR_INFINITE_DURATION;
+        if (!ok(xrWaitSwapchainImage(c.sc, &wi), "wait image"))
+        {
+            XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+            xrReleaseSwapchainImage(c.sc, &ri);
+            return false;
+        }
+        c.acquired = true;
+        return true;
+    }
+
+    void chain_release(Chain& c)
+    {
+        if (!c.acquired) return;
+#ifdef _WIN32
+        RuntimeState rs;
+        ctx.d3d_ctx->CopyResource(c.images[c.index].texture, c.staging);
+#endif
+        XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+        ok(xrReleaseSwapchainImage(c.sc, &ri), "release image");
+        c.acquired = false;
+    }
+
+    // Acquire the next image and bind the framebuffer to draw it with.
+    // Returns that framebuffer, or 0.
+    GLuint chain_begin(Chain& c)
+    {
+        if (!chain_acquire(c)) return 0;
+#ifdef __ANDROID__
+        const GLuint fbo = c.fbos[c.index];
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        if (c.format == GL_SRGB8_ALPHA8) glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+#else
+        const GLuint fbo = c.draw_fbo;
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+#endif
+        return fbo;
+    }
+
+    // Finish the image and hand it to the compositor. flip_rows (PC only):
+    // turn the GL image upside down for D3D. Not possible with MSAA; such
+    // images must be drawn upside down instead.
+    void chain_end(Chain& c, bool flip_rows)
+    {
+        if (!c.acquired) return;
+        if (c.depth)
+        {
+            // Depth is not needed after the frame: let the tiler skip storing it.
+            const GLenum discard = GL_DEPTH_ATTACHMENT;
+            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &discard);
+        }
+#ifdef _WIN32
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, c.draw_fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, c.resolve_fbo);
+        const bool flip = flip_rows && c.samples == 1 && config.video.vr_pc_flip;
+        glBlitFramebuffer(0, 0, c.w, c.h, 0, flip ? c.h : 0, c.w, flip ? 0 : c.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        ctx.sw_width = width;
-        ctx.sw_height = height;
-        SDL_Log("VR: swapchain %dx%d, format 0x%llx%s", width, height,
-                static_cast<unsigned long long>(ctx.sw_format),
-                ctx.sw_format == GL_SRGB8_ALPHA8 ? " (sRGB, write control)" : "");
+        glFlush();
+#else
+        (void)flip_rows;
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#endif
+        chain_release(c);
+    }
+
+    // Write a whole static image. Pixels are R,G,B,A bytes, top row first.
+    bool chain_upload(Chain& c, const uint8_t* rgba, int w, int h)
+    {
+        if (!chain_acquire(c)) return false;
+#ifdef __ANDROID__
+        // GL images start at the bottom row.
+        std::vector<uint8_t> rows(static_cast<size_t>(w) * h * 4);
+        for (int y = 0; y < h; ++y)
+            std::memcpy(&rows[static_cast<size_t>(h - 1 - y) * w * 4], rgba + static_cast<size_t>(y) * w * 4, static_cast<size_t>(w) * 4);
+        glBindTexture(GL_TEXTURE_2D, c.images[c.index].image);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glFinish();
+#else
+        std::vector<uint8_t> px(rgba, rgba + static_cast<size_t>(w) * h * 4);
+        if (staging_format(c.format) == DXGI_FORMAT_B8G8R8A8_UNORM)
+            for (size_t i = 0; i < px.size(); i += 4) std::swap(px[i], px[i + 2]);
+        ctx.d3d_ctx->UpdateSubresource(c.staging, 0, nullptr, px.data(), static_cast<UINT>(w * 4), 0);
+#endif
+        chain_release(c);
         return true;
     }
 
@@ -412,28 +866,103 @@ namespace
         ctx.a_menu      = make_action("menu", "Menu",                    XR_ACTION_TYPE_BOOLEAN_INPUT,    false);
         ctx.a_haptic    = make_action("rumble", "Rumble",                XR_ACTION_TYPE_VIBRATION_OUTPUT, true);
 
-        const XrActionSuggestedBinding b[] = {
-            { ctx.a_grip_pose, path("/user/hand/left/input/grip/pose") },
-            { ctx.a_grip_pose, path("/user/hand/right/input/grip/pose") },
-            { ctx.a_squeeze,   path("/user/hand/left/input/squeeze/value") },
-            { ctx.a_squeeze,   path("/user/hand/right/input/squeeze/value") },
-            { ctx.a_trigger,   path("/user/hand/left/input/trigger/value") },
-            { ctx.a_trigger,   path("/user/hand/right/input/trigger/value") },
-            { ctx.a_stick,     path("/user/hand/left/input/thumbstick") },
-            { ctx.a_stick,     path("/user/hand/right/input/thumbstick") },
-            { ctx.a_button_a,  path("/user/hand/right/input/a/click") },
-            { ctx.a_button_b,  path("/user/hand/right/input/b/click") },
-            { ctx.a_button_x,  path("/user/hand/left/input/x/click") },
-            { ctx.a_button_y,  path("/user/hand/left/input/y/click") },
-            { ctx.a_menu,      path("/user/hand/left/input/menu/click") },
-            { ctx.a_haptic,    path("/user/hand/left/output/haptic") },
-            { ctx.a_haptic,    path("/user/hand/right/output/haptic") },
+        // Bindings per controller type; the runtime picks the one in use.
+        // Profiles a runtime does not know are skipped.
+        struct B { XrAction* action; const char* path; };
+        auto suggest = [&](const char* profile, std::initializer_list<B> list)
+        {
+            std::vector<XrActionSuggestedBinding> b;
+            for (const B& x : list) b.push_back({ *x.action, path(x.path) });
+            XrInteractionProfileSuggestedBinding sb{ XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
+            sb.interactionProfile = path(profile);
+            sb.suggestedBindings = b.data();
+            sb.countSuggestedBindings = static_cast<uint32_t>(b.size());
+            const XrResult r = xrSuggestInteractionProfileBindings(ctx.instance, &sb);
+            if (XR_FAILED(r)) SDL_Log("VR: bindings for %s not used (%s)", profile, result_name(ctx.instance, r));
+            return XR_SUCCEEDED(r);
         };
-        XrInteractionProfileSuggestedBinding sb{ XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING };
-        sb.interactionProfile = path("/interaction_profiles/oculus/touch_controller");
-        sb.suggestedBindings = b;
-        sb.countSuggestedBindings = sizeof(b) / sizeof(b[0]);
-        if (!ok(xrSuggestInteractionProfileBindings(ctx.instance, &sb), "suggest bindings")) return false;
+        bool any = false;
+        // Meta Quest Touch: grips hold the wheel, triggers are pedals, A/X gear,
+        // B view/back, Y start, left menu button = menu.
+        any |= suggest("/interaction_profiles/oculus/touch_controller", {
+            { &ctx.a_grip_pose, "/user/hand/left/input/grip/pose" },
+            { &ctx.a_grip_pose, "/user/hand/right/input/grip/pose" },
+            { &ctx.a_squeeze,   "/user/hand/left/input/squeeze/value" },
+            { &ctx.a_squeeze,   "/user/hand/right/input/squeeze/value" },
+            { &ctx.a_trigger,   "/user/hand/left/input/trigger/value" },
+            { &ctx.a_trigger,   "/user/hand/right/input/trigger/value" },
+            { &ctx.a_stick,     "/user/hand/left/input/thumbstick" },
+            { &ctx.a_stick,     "/user/hand/right/input/thumbstick" },
+            { &ctx.a_button_a,  "/user/hand/right/input/a/click" },
+            { &ctx.a_button_b,  "/user/hand/right/input/b/click" },
+            { &ctx.a_button_x,  "/user/hand/left/input/x/click" },
+            { &ctx.a_button_y,  "/user/hand/left/input/y/click" },
+            { &ctx.a_menu,      "/user/hand/left/input/menu/click" },
+            { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
+            { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
+#ifndef __ANDROID__
+        // Valve Index: A/B on the right hand, A/B on the left act as X/Y;
+        // left thumbstick click = menu.
+        any |= suggest("/interaction_profiles/valve/index_controller", {
+            { &ctx.a_grip_pose, "/user/hand/left/input/grip/pose" },
+            { &ctx.a_grip_pose, "/user/hand/right/input/grip/pose" },
+            { &ctx.a_squeeze,   "/user/hand/left/input/squeeze/value" },
+            { &ctx.a_squeeze,   "/user/hand/right/input/squeeze/value" },
+            { &ctx.a_trigger,   "/user/hand/left/input/trigger/value" },
+            { &ctx.a_trigger,   "/user/hand/right/input/trigger/value" },
+            { &ctx.a_stick,     "/user/hand/left/input/thumbstick" },
+            { &ctx.a_stick,     "/user/hand/right/input/thumbstick" },
+            { &ctx.a_button_a,  "/user/hand/right/input/a/click" },
+            { &ctx.a_button_b,  "/user/hand/right/input/b/click" },
+            { &ctx.a_button_x,  "/user/hand/left/input/a/click" },
+            { &ctx.a_button_y,  "/user/hand/left/input/b/click" },
+            { &ctx.a_menu,      "/user/hand/left/input/thumbstick/click" },
+            { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
+            { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
+        // HTC Vive wands: trackpads for menus, trackpad clicks change gear,
+        // right menu button = view/back, left menu button = menu.
+        any |= suggest("/interaction_profiles/htc/vive_controller", {
+            { &ctx.a_grip_pose, "/user/hand/left/input/grip/pose" },
+            { &ctx.a_grip_pose, "/user/hand/right/input/grip/pose" },
+            { &ctx.a_squeeze,   "/user/hand/left/input/squeeze/click" },
+            { &ctx.a_squeeze,   "/user/hand/right/input/squeeze/click" },
+            { &ctx.a_trigger,   "/user/hand/left/input/trigger/value" },
+            { &ctx.a_trigger,   "/user/hand/right/input/trigger/value" },
+            { &ctx.a_stick,     "/user/hand/left/input/trackpad" },
+            { &ctx.a_stick,     "/user/hand/right/input/trackpad" },
+            { &ctx.a_button_a,  "/user/hand/right/input/trackpad/click" },
+            { &ctx.a_button_x,  "/user/hand/left/input/trackpad/click" },
+            { &ctx.a_button_b,  "/user/hand/right/input/menu/click" },
+            { &ctx.a_menu,      "/user/hand/left/input/menu/click" },
+            { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
+            { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
+        // Windows Mixed Reality controllers: like Vive, plus thumbsticks.
+        any |= suggest("/interaction_profiles/microsoft/motion_controller", {
+            { &ctx.a_grip_pose, "/user/hand/left/input/grip/pose" },
+            { &ctx.a_grip_pose, "/user/hand/right/input/grip/pose" },
+            { &ctx.a_squeeze,   "/user/hand/left/input/squeeze/click" },
+            { &ctx.a_squeeze,   "/user/hand/right/input/squeeze/click" },
+            { &ctx.a_trigger,   "/user/hand/left/input/trigger/value" },
+            { &ctx.a_trigger,   "/user/hand/right/input/trigger/value" },
+            { &ctx.a_stick,     "/user/hand/left/input/thumbstick" },
+            { &ctx.a_stick,     "/user/hand/right/input/thumbstick" },
+            { &ctx.a_button_a,  "/user/hand/right/input/trackpad/click" },
+            { &ctx.a_button_x,  "/user/hand/left/input/trackpad/click" },
+            { &ctx.a_button_b,  "/user/hand/right/input/menu/click" },
+            { &ctx.a_menu,      "/user/hand/left/input/menu/click" },
+            { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
+            { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
+        // Any other controller: select = pedal, menu = menu.
+        any |= suggest("/interaction_profiles/khr/simple_controller", {
+            { &ctx.a_grip_pose, "/user/hand/left/input/grip/pose" },
+            { &ctx.a_grip_pose, "/user/hand/right/input/grip/pose" },
+            { &ctx.a_trigger,   "/user/hand/left/input/select/click" },
+            { &ctx.a_trigger,   "/user/hand/right/input/select/click" },
+            { &ctx.a_menu,      "/user/hand/left/input/menu/click" },
+            { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
+            { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
+#endif
+        if (!any) return false;
 
         for (Hand& h : ctx.hands)
         {
@@ -611,55 +1140,23 @@ namespace
         if (!img) return;
 
         const int w = img->w, h = img->h;
-        XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
-        sci.createFlags = XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT;
-        sci.usageFlags = XR_SWAPCHAIN_USAGE_SAMPLED_BIT | XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT | XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT;
-        sci.format = ctx.sw_format ? ctx.sw_format : GL_RGBA8;   // same colour handling as the screen
-        sci.sampleCount = 1;
-        sci.width = static_cast<uint32_t>(w);
-        sci.height = static_cast<uint32_t>(h);
-        sci.faceCount = 1;
-        sci.arraySize = 1;
-        sci.mipCount = 1;
-        if (!ok(xrCreateSwapchain(ctx.session, &sci, &ctx.wheel_swapchain), "wheel swapchain"))
-        {
-            SDL_FreeSurface(img);
-            return;
-        }
-
-        uint32_t n = 0;
-        xrEnumerateSwapchainImages(ctx.wheel_swapchain, 0, &n, nullptr);
-        std::vector<XrSwapchainImageOpenGLESKHR> imgs(n, { XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR });
-        xrEnumerateSwapchainImages(ctx.wheel_swapchain, n, &n,
-                                   reinterpret_cast<XrSwapchainImageBaseHeader*>(imgs.data()));
-
-        // GL images start at the bottom row: upload the rows upside down.
-        std::vector<uint8_t> rows(static_cast<size_t>(w) * h * 4);
+        std::vector<uint8_t> px(static_cast<size_t>(w) * h * 4);
         const uint8_t* src = static_cast<const uint8_t*>(img->pixels);
         for (int y = 0; y < h; ++y)
-            std::memcpy(&rows[static_cast<size_t>(h - 1 - y) * w * 4], src + static_cast<size_t>(y) * img->pitch, static_cast<size_t>(w) * 4);
+            std::memcpy(&px[static_cast<size_t>(y) * w * 4], src + static_cast<size_t>(y) * img->pitch, static_cast<size_t>(w) * 4);
         SDL_FreeSurface(img);
-
-        uint32_t idx = 0;
-        XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
-        if (!ok(xrAcquireSwapchainImage(ctx.wheel_swapchain, &ai, &idx), "acquire wheel")) return;
-        XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
-        wi.timeout = XR_INFINITE_DURATION;
-        xrWaitSwapchainImage(ctx.wheel_swapchain, &wi);
-        glBindTexture(GL_TEXTURE_2D, imgs[idx].image);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rows.data());
-        glBindTexture(GL_TEXTURE_2D, 0);
-        XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-        xrReleaseSwapchainImage(ctx.wheel_swapchain, &ri);
-        ctx.wheel_w = w;
-        ctx.wheel_h = h;
+        if (!chain_create(ctx.wheel_chain, w, h, false, false, true, "wheel swapchain")) return;
+        if (!chain_upload(ctx.wheel_chain, px.data(), w, h))
+        {
+            chain_destroy(ctx.wheel_chain);
+            return;
+        }
         SDL_Log("VR: wheel image %dx%d", w, h);
     }
 
     bool wheel_visible()
     {
-        if (ctx.wheel_swapchain == XR_NULL_HANDLE) return false;
+        if (ctx.wheel_chain.sc == XR_NULL_HANDLE) return false;
         if (cannonball::state == cannonball::STATE_MENU)
             return ctx.wheel_preview;   // the VR settings page is open
         ctx.wheel_preview = false;
@@ -683,45 +1180,20 @@ namespace
                         XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT;
         wq.space = ctx.local;
         wq.eyeVisibility = XR_EYE_VISIBILITY_BOTH;
-        wq.subImage.swapchain = ctx.wheel_swapchain;
-        wq.subImage.imageRect = { { 0, 0 }, { ctx.wheel_w, ctx.wheel_h } };
+        wq.subImage.swapchain = ctx.wheel_chain.sc;
+        wq.subImage.imageRect = { { 0, 0 }, { ctx.wheel_chain.w, ctx.wheel_chain.h } };
         wq.pose.orientation = { q.x, q.y, q.z, q.w };
         wq.pose.position = { 0.0f, config.video.vr_wheel_height / 100.0f, -config.video.vr_wheel_distance / 100.0f };
-        wq.size = { size, size * ctx.wheel_h / std::max(1, ctx.wheel_w) };
+        wq.size = { size, size * ctx.wheel_chain.h / std::max(1, ctx.wheel_chain.w) };
         return wq;
     }
 
     // ------------------------------------------------------------------------
     // Cabinet view
     // ------------------------------------------------------------------------
-    PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC p_fb_tex_ms = nullptr;
-    PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC p_rb_storage_ms = nullptr;
-
-    // A GL extension is offered by the current context.
-    bool has_gl_ext(const char* name)
-    {
-        GLint n = 0;
-        glGetIntegerv(GL_NUM_EXTENSIONS, &n);
-        for (GLint i = 0; i < n; ++i)
-        {
-            const char* e = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
-            if (e && std::strcmp(e, name) == 0) return true;
-        }
-        return false;
-    }
-
     void destroy_eyes()
     {
-        for (auto& e : ctx.eyes)
-        {
-            if (!e.fbos.empty()) glDeleteFramebuffers(static_cast<GLsizei>(e.fbos.size()), e.fbos.data());
-            e.fbos.clear();
-            e.images.clear();
-            if (e.swapchain != XR_NULL_HANDLE) xrDestroySwapchain(e.swapchain);
-            e.swapchain = XR_NULL_HANDLE;
-        }
-        if (ctx.eye_depth) glDeleteRenderbuffers(1, &ctx.eye_depth);
-        ctx.eye_depth = 0;
+        for (Chain& e : ctx.eyes) chain_destroy(e);
         ctx.eye_w = ctx.eye_h = 0;
     }
 
@@ -733,64 +1205,14 @@ namespace
         std::vector<XrViewConfigurationView> views(n, { XR_TYPE_VIEW_CONFIGURATION_VIEW });
         xrEnumerateViewConfigurationViews(ctx.instance, ctx.system, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, n, &n, views.data());
         if (n < 2) return false;
-        ctx.eye_w = static_cast<int>(views[0].recommendedImageRectWidth);
-        ctx.eye_h = static_cast<int>(views[0].recommendedImageRectHeight);
-        ctx.eye_format = choose_format();
-        if (!ctx.eye_format || ctx.eye_w <= 0 || ctx.eye_h <= 0) return false;
-
-        // 4x MSAA resolved on tile, if the driver offers it (Quest does).
-        if (!p_fb_tex_ms && has_gl_ext("GL_EXT_multisampled_render_to_texture"))
-        {
-            p_fb_tex_ms = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC>(
-                eglGetProcAddress("glFramebufferTexture2DMultisampleEXT"));
-            p_rb_storage_ms = reinterpret_cast<PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC>(
-                eglGetProcAddress("glRenderbufferStorageMultisampleEXT"));
-        }
-        ctx.eye_msaa = p_fb_tex_ms && p_rb_storage_ms;
-
-        glGenRenderbuffers(1, &ctx.eye_depth);
-        glBindRenderbuffer(GL_RENDERBUFFER, ctx.eye_depth);
-        if (ctx.eye_msaa) p_rb_storage_ms(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, ctx.eye_w, ctx.eye_h);
-        else glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, ctx.eye_w, ctx.eye_h);
-        glBindRenderbuffer(GL_RENDERBUFFER, 0);
-
-        for (auto& e : ctx.eyes)
-        {
-            XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
-            sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
-            sci.format = ctx.eye_format;
-            sci.sampleCount = 1;
-            sci.width = static_cast<uint32_t>(ctx.eye_w);
-            sci.height = static_cast<uint32_t>(ctx.eye_h);
-            sci.faceCount = 1;
-            sci.arraySize = 1;
-            sci.mipCount = 1;
-            if (!ok(xrCreateSwapchain(ctx.session, &sci, &e.swapchain), "eye swapchain")) return false;
-            uint32_t count = 0;
-            xrEnumerateSwapchainImages(e.swapchain, 0, &count, nullptr);
-            e.images.assign(count, { XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR });
-            xrEnumerateSwapchainImages(e.swapchain, count, &count,
-                                       reinterpret_cast<XrSwapchainImageBaseHeader*>(e.images.data()));
-            e.fbos.assign(count, 0);
-            glGenFramebuffers(static_cast<GLsizei>(count), e.fbos.data());
-            for (uint32_t i = 0; i < count; ++i)
-            {
-                glBindFramebuffer(GL_FRAMEBUFFER, e.fbos[i]);
-                if (ctx.eye_msaa)
-                    p_fb_tex_ms(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.images[i].image, 0, 4);
-                else
-                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, e.images[i].image, 0);
-                glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, ctx.eye_depth);
-                if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-                {
-                    SDL_Log("VR: eye framebuffer incomplete");
-                    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-                    return false;
-                }
-            }
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        }
-        SDL_Log("VR: eye images %dx%d%s", ctx.eye_w, ctx.eye_h, ctx.eye_msaa ? ", 4x MSAA" : "");
+        const int w = static_cast<int>(views[0].recommendedImageRectWidth);
+        const int h = static_cast<int>(views[0].recommendedImageRectHeight);
+        if (w <= 0 || h <= 0) return false;
+        for (Chain& e : ctx.eyes)
+            if (!chain_create(e, w, h, true, true, false, "eye swapchain")) return false;
+        ctx.eye_w = w;
+        ctx.eye_h = h;
+        ctx.eye_msaa = ctx.eyes[0].samples > 1;
         return true;
     }
 
@@ -930,16 +1352,8 @@ namespace
         XrCompositionLayerProjectionView pv[2];
         for (int eye = 0; eye < 2; ++eye)
         {
-            auto& e = ctx.eyes[eye];
-            uint32_t idx = 0;
-            XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
-            if (!ok(xrAcquireSwapchainImage(e.swapchain, &ai, &idx), "acquire eye")) return false;
-            XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
-            wi.timeout = XR_INFINITE_DURATION;
-            xrWaitSwapchainImage(e.swapchain, &wi);
-
-            glBindFramebuffer(GL_FRAMEBUFFER, e.fbos[idx]);
-            if (ctx.eye_format == GL_SRGB8_ALPHA8) glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+            Chain& e = ctx.eyes[eye];
+            if (!chain_begin(e)) return false;
             glViewport(0, 0, ctx.eye_w, ctx.eye_h);
             glDisable(GL_SCISSOR_TEST);
             float bg[3];
@@ -952,6 +1366,13 @@ namespace
             scene::DrawParams dp;
             float proj[16], view[16];
             projection(views[eye].fov, 0.03f, 50.0f, proj);
+#ifdef _WIN32
+            // Drawn upside down: D3D reads rows from the top (see chain_end).
+            dp.flip_y = config.video.vr_pc_flip != 0;
+            if (dp.flip_y) for (int k : { 1, 5, 9, 13 }) proj[k] = -proj[k];
+#else
+            dp.flip_y = false;
+#endif
             view_matrix(views[eye].pose, view);
             mat_mul(proj, view, dp.view_proj);
             std::memcpy(dp.model, model, sizeof(model));
@@ -965,18 +1386,12 @@ namespace
             dp.room_light = room;
             scene::draw(dp);
 
-            // Depth is not needed after the frame: let the tiler skip storing it.
-            const GLenum discard = GL_DEPTH_ATTACHMENT;
-            glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &discard);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-
-            XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-            xrReleaseSwapchainImage(e.swapchain, &ri);
+            chain_end(e, false);
 
             pv[eye] = { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW };
             pv[eye].pose = views[eye].pose;
             pv[eye].fov = views[eye].fov;
-            pv[eye].subImage.swapchain = e.swapchain;
+            pv[eye].subImage.swapchain = e.sc;
             pv[eye].subImage.imageRect = { { 0, 0 }, { ctx.eye_w, ctx.eye_h } };
             pv[eye].subImage.imageArrayIndex = 0;
         }
@@ -991,7 +1406,12 @@ namespace
         fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
         fe.layerCount = 1;
         fe.layers = layers;
-        ok(xrEndFrame(ctx.session, &fe), "xrEndFrame");
+        {
+#ifdef _WIN32
+            RuntimeState rs;
+#endif
+            ok(xrEndFrame(ctx.session, &fe), "xrEndFrame");
+        }
         ctx.frame_begun = false;
         return true;
     }
@@ -1005,7 +1425,7 @@ namespace
         XrCompositionLayerQuad q{ XR_TYPE_COMPOSITION_LAYER_QUAD };
         q.space = ctx.local;
         q.eyeVisibility = eye;
-        q.subImage.swapchain = ctx.swapchain;
+        q.subImage.swapchain = ctx.screen.sc;
         q.subImage.imageRect = rect;
         q.subImage.imageArrayIndex = 0;
         q.pose.orientation.w = 1.0f;
@@ -1017,7 +1437,7 @@ namespace
     // Build this frame's layers from the packed stereo frame (GL origin: bottom-left).
     int build_layers(XrCompositionLayerQuad out[2])
     {
-        const int W = ctx.sw_width, H = ctx.sw_height;
+        const int W = ctx.screen.w, H = ctx.screen.h;
         // Shape of one eye's image = shape of the game frame (both packings keep it).
         float aspect = ctx.frame_h > 0 ? static_cast<float>(ctx.frame_w) / ctx.frame_h : 16.0f / 9.0f;
         if (config.video.widescreen == 3) aspect = 16.0f / 9.0f;   // "stretched" fills a 16:9 screen
@@ -1037,8 +1457,13 @@ namespace
             case 3:   // half top-and-bottom, left eye on top
             {
                 const int top = (H / 2);          // rows of the upper half (stereo::compose: H/2)
-                left  = { { 0, H - top }, { W, top } };
+#ifdef __ANDROID__
+                left  = { { 0, H - top }, { W, top } };   // GL images: origin bottom left
                 right = { { 0, 0 },       { W, H - top } };
+#else
+                left  = { { 0, 0 },   { W, top } };       // D3D images: origin top left
+                right = { { 0, top }, { W, H - top } };
+#endif
                 break;
             }
             default:  // 2D: the same full image to both eyes
@@ -1061,12 +1486,18 @@ namespace
         fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
         fe.layerCount = static_cast<uint32_t>(layer_count);
         fe.layers = layer_count ? layers : nullptr;
+#ifdef _WIN32
+        RuntimeState rs;
+#endif
         ok(xrEndFrame(ctx.session, &fe), "xrEndFrame");
         ctx.frame_begun = false;
     }
 
     bool wait_and_begin()
     {
+#ifdef _WIN32
+        RuntimeState rs;
+#endif
         XrFrameWaitInfo wi{ XR_TYPE_FRAME_WAIT_INFO };
         ctx.frame_state = { XR_TYPE_FRAME_STATE };
         if (!ok(xrWaitFrame(ctx.session, &wi, &ctx.frame_state), "xrWaitFrame")) return false;
@@ -1083,18 +1514,12 @@ namespace
 
     void destroy_all()
     {
-        if (ctx.image_acquired)
-        {
-            XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-            xrReleaseSwapchainImage(ctx.swapchain, &ri);
-            ctx.image_acquired = false;
-        }
-        destroy_swapchain();
+        chain_release(ctx.screen);
+        chain_destroy(ctx.screen);
         destroy_eyes();
         destroy_game_texture();
         scene::destroy_gl();
-        if (ctx.wheel_swapchain != XR_NULL_HANDLE) xrDestroySwapchain(ctx.wheel_swapchain);
-        ctx.wheel_swapchain = XR_NULL_HANDLE;
+        chain_destroy(ctx.wheel_chain);
         for (Hand& h : ctx.hands)
         {
             if (h.space != XR_NULL_HANDLE) xrDestroySpace(h.space);
@@ -1104,13 +1529,20 @@ namespace
         if (ctx.local != XR_NULL_HANDLE) xrDestroySpace(ctx.local);
         if (ctx.session != XR_NULL_HANDLE) xrDestroySession(ctx.session);
         if (ctx.instance != XR_NULL_HANDLE) xrDestroyInstance(ctx.instance);
+#ifdef __ANDROID__
         JavaVM* vm = ctx.vm;
         jobject act = ctx.activity;
         ctx = Context{};
         ctx.vm = vm;            // JNI handles stay valid for the process
         ctx.activity = act;
+#else
+        if (ctx.d3d_ctx) ctx.d3d_ctx->Release();
+        if (ctx.xr_state) ctx.xr_state->Release();
+        ctx = Context{};
+#endif
     }
 
+#ifdef __ANDROID__
     // ------------------------------------------------------------------------
     // Message screen: own EGL context, text drawn on the CPU into the image
     // ------------------------------------------------------------------------
@@ -1144,7 +1576,7 @@ namespace
     }
 
     // Draw lines of text (capitals, 5x7 font) centred into an RGBA image,
-    // bottom row first (GL order).
+    // top row first.
     std::vector<uint8_t> render_text(const std::vector<std::string>& lines, int W, int H, int scale)
     {
         std::vector<uint8_t> px(static_cast<size_t>(W) * H * 4);
@@ -1172,7 +1604,7 @@ namespace
                                 const int x = x0 + (static_cast<int>(c) * (font::W + 1) + rx) * scale + sx;
                                 const int y = y0 + ry * scale + sy;
                                 if (x < 0 || x >= W || y < 0 || y >= H) continue;
-                                uint8_t* p = &px[(static_cast<size_t>(H - 1 - y) * W + x) * 4];
+                                uint8_t* p = &px[(static_cast<size_t>(y) * W + x) * 4];
                                 p[0] = heading ? 255 : 230;
                                 p[1] = heading ? 200 : 230;
                                 p[2] = heading ? 40 : 230;
@@ -1182,6 +1614,7 @@ namespace
         }
         return px;
     }
+#endif // __ANDROID__ (message screen)
 }   // namespace
 
 // ============================================================================
@@ -1206,6 +1639,9 @@ bool init()
     ws.lock_one_hand = static_cast<float>(config.video.vr_wheel_lock_one);
     ctx.wheel = Wheel(ws);
     scene::start_loading();   // cabinet model, if the player has added one
+#ifdef _WIN32
+    SDL_GL_SetSwapInterval(0);   // the headset sets the pace, not the monitor
+#endif
     SDL_Log("VR: OpenXR session created");
     return true;
 }
@@ -1332,26 +1768,17 @@ bool begin_image(int frame_width, int frame_height)
     // the large screen stays crisp. Recreated only if the frame size changes.
     int w = frame_width * 2, h = frame_height * 2;
     if (w > 4096 || h > 4096) { w = frame_width; h = frame_height; }
-    if (w != ctx.sw_width || h != ctx.sw_height)
-        if (!create_swapchain(w, h)) return false;
+    if (w != ctx.screen.w || h != ctx.screen.h)
+    {
+        ctx.image_ready = false;
+        if (!chain_create(ctx.screen, w, h, false, false, false, "screen swapchain")) return false;
+    }
     ctx.frame_w = frame_width;
     ctx.frame_h = frame_height;
 
-    XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
-    if (!ok(xrAcquireSwapchainImage(ctx.swapchain, &ai, &ctx.acquired), "acquire image")) return false;
-    XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
-    wi.timeout = XR_INFINITE_DURATION;
-    if (!ok(xrWaitSwapchainImage(ctx.swapchain, &wi), "wait image"))
-    {
-        XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-        xrReleaseSwapchainImage(ctx.swapchain, &ri);
-        return false;
-    }
-    ctx.image_acquired = true;
-
-    glBindFramebuffer(GL_FRAMEBUFFER, ctx.fbos[ctx.acquired]);
-    if (ctx.sw_format == GL_SRGB8_ALPHA8) glDisable(GL_FRAMEBUFFER_SRGB_EXT);
-    vr_bridge::set_render_target(ctx.fbos[ctx.acquired], ctx.sw_width, ctx.sw_height);
+    const GLuint fbo = chain_begin(ctx.screen);
+    if (!fbo) return false;
+    vr_bridge::set_render_target(fbo, ctx.screen.w, ctx.screen.h);
     return true;
 }
 
@@ -1359,12 +1786,52 @@ void end_image()
 {
     vr_bridge::clear_render_target();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (ctx.game_in_texture) { ctx.game_in_texture = false; return; }
-    if (!ctx.image_acquired) return;
-    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-    ok(xrReleaseSwapchainImage(ctx.swapchain, &ri), "release image");
-    ctx.image_acquired = false;
+    if (ctx.game_in_texture)
+    {
+        ctx.game_in_texture = false;
+        ctx.last_src_fbo = ctx.game_fbo;
+        ctx.last_src_w = ctx.game_w;
+        ctx.last_src_h = ctx.game_h;
+        return;
+    }
+    if (!ctx.screen.acquired) return;
+    chain_end(ctx.screen, true);
     ctx.image_ready = true;
+#ifdef _WIN32
+    ctx.last_src_fbo = ctx.screen.draw_fbo;
+    ctx.last_src_w = ctx.screen.w;
+    ctx.last_src_h = ctx.screen.h;
+#endif
+}
+
+void mirror_to_window()
+{
+#ifdef _WIN32
+    SDL_Window* win = SDL_GL_GetCurrentWindow();
+    if (!win || !ctx.last_src_fbo || ctx.frame_h <= 0) return;
+    int ww = 0, wh = 0;
+    SDL_GL_GetDrawableSize(win, &ww, &wh);
+    if (ww <= 0 || wh <= 0) return;
+
+    float r[4];
+    eye_rect(0, r);
+    const int sx0 = static_cast<int>(r[0] * ctx.last_src_w), sy0 = static_cast<int>(r[1] * ctx.last_src_h);
+    const int sx1 = static_cast<int>((r[0] + r[2]) * ctx.last_src_w), sy1 = static_cast<int>((r[1] + r[3]) * ctx.last_src_h);
+    // Letterbox to the game frame's shape.
+    const float aspect = static_cast<float>(ctx.frame_w) / ctx.frame_h;
+    int dw = ww, dh = static_cast<int>(ww / aspect);
+    if (dh > wh) { dh = wh; dw = static_cast<int>(wh * aspect); }
+    const int dx = (ww - dw) / 2, dy = (wh - dh) / 2;
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, ww, wh);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, ctx.last_src_fbo);
+    glBlitFramebuffer(sx0, sy0, sx1, sy1, dx, dy, dx + dw, dy + dh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#endif
 }
 
 void end_frame()
@@ -1372,18 +1839,21 @@ void end_frame()
     if (!ctx.frame_begun) return;
     if (ctx.frame_state.shouldRender && cabinet_view() && ctx.game_tex && submit_cabinet())
         return;
-    if (!ctx.wheel_tried && ctx.swapchain != XR_NULL_HANDLE)
+    if (!ctx.wheel_tried && ctx.screen.sc != XR_NULL_HANDLE)
         load_wheel();   // after the screen swapchain, so it can match its colour format
 
     XrCompositionLayerQuad quads[3];
     int n = 0;
-    if (ctx.frame_state.shouldRender && ctx.image_ready && ctx.swapchain != XR_NULL_HANDLE)
+    if (ctx.frame_state.shouldRender && ctx.image_ready && ctx.screen.sc != XR_NULL_HANDLE)
         n = build_layers(quads);
     if (ctx.frame_state.shouldRender && wheel_visible())
         quads[n++] = make_wheel_quad();   // drawn after (in front of) the screen
     submit(n, quads);
 }
 
+#ifndef __ANDROID__
+void show_message(const std::vector<std::string>&) {}   // PC: the desktop shows errors
+#else
 void show_message(const std::vector<std::string>& lines)
 {
     if (!android_handles() || !init_loader() || !create_instance() || !create_own_egl() ||
@@ -1409,21 +1879,10 @@ void show_message(const std::vector<std::string>& lines)
         }
         if (!wait_and_begin()) break;
 
-        if (!drawn && create_swapchain(W, H))
+        if (!drawn && chain_create(ctx.screen, W, H, false, false, true, "message swapchain"))
         {
-            XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
-            uint32_t idx = 0;
-            if (XR_SUCCEEDED(xrAcquireSwapchainImage(ctx.swapchain, &ai, &idx)))
+            if (chain_upload(ctx.screen, pixels.data(), W, H))
             {
-                XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
-                wi.timeout = XR_INFINITE_DURATION;
-                xrWaitSwapchainImage(ctx.swapchain, &wi);
-                glBindTexture(GL_TEXTURE_2D, ctx.images[idx].image);
-                glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-                glBindTexture(GL_TEXTURE_2D, 0);
-                glFinish();
-                XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-                xrReleaseSwapchainImage(ctx.swapchain, &ri);
                 drawn = true;
                 ctx.image_ready = true;
             }
@@ -1463,6 +1922,7 @@ void show_message(const std::vector<std::string>& lines)
     destroy_all();
     destroy_own_egl();
 }
+#endif
 
 }   // namespace vr
 

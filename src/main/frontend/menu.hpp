@@ -268,7 +268,11 @@ protected:
                              VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_BACK };
                 break;
             default:
-                vr_items = { VR_VIEW, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_REFRESH, VR_SWAP_EYES,
+                vr_items = { VR_VIEW, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD,
+#ifdef __ANDROID__
+                             VR_REFRESH,   // PC headsets: set in the headset's own software
+#endif
+                             VR_SWAP_EYES,
                              VR_OPEN_SCREEN, VR_OPEN_WHEEL, VR_RESET, VR_BACK };
                 break;
         }

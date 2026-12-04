@@ -77,6 +77,10 @@ option(PIXEL_ACCURACY "Enable pixel-accurate sprite rendering" ON)
 # --- Option for MP3 playback ---
 option(WITH_MP3 "Enable MP3 playback via mpg123" ON)
 
+# PC VR: builds cannonball-dx-vr.exe (OpenXR, Windows) instead of the
+# flat/side-by-side cannonball-dx.exe. Configure a separate build folder.
+option(CB_PCVR "Build the PC VR (OpenXR) executable cannonball-dx-vr" OFF)
+
 # --- Option to install man page ---
 option(INSTALL_MANPAGE "Install cannonball-dx man page" ON)
 
@@ -359,18 +363,30 @@ SOURCE_GROUP(src\\engine FILES ${src_engine})
 SOURCE_GROUP(src\\engine\\data FILES ${src_engine_data})
 SOURCE_GROUP(src\\engine\\audio FILES ${src_engine_audio})
 
+set(src_vr
+    "${main_cpp_base}/vr/vr.hpp"
+    "${main_cpp_base}/vr/vr_wheel.hpp"
+    "${main_cpp_base}/vr/vr_font.hpp"
+    "${main_cpp_base}/vr/vr_openxr.cpp"
+    "${main_cpp_base}/vr/vr_scene.hpp"
+    "${main_cpp_base}/vr/vr_scene.cpp"
+    "${main_cpp_base}/vr/cabinet.hpp"
+    "${main_cpp_base}/vr/cabinet.cpp"
+)
 if(ANDROID)
-    set(src_vr
-        "${main_cpp_base}/vr/vr.hpp"
-        "${main_cpp_base}/vr/vr_wheel.hpp"
-        "${main_cpp_base}/vr/vr_font.hpp"
-        "${main_cpp_base}/vr/vr_openxr.cpp"
-        "${main_cpp_base}/vr/vr_scene.hpp"
-        "${main_cpp_base}/vr/vr_scene.cpp"
-        "${main_cpp_base}/vr/cabinet.hpp"
-        "${main_cpp_base}/vr/cabinet.cpp"
-    )
     add_library(cannonball-dx SHARED ${SRCS} ${src_vr})
+elseif(CB_PCVR)
+    if(NOT WIN32)
+        message(FATAL_ERROR "CB_PCVR is for Windows builds")
+    endif()
+    add_executable(cannonball-dx ${SRCS} ${src_vr})
+    set_target_properties(cannonball-dx PROPERTIES OUTPUT_NAME cannonball-dx-vr)
+    SOURCE_GROUP(src\\vr FILES ${src_vr})
+else()
+    add_executable(cannonball-dx ${SRCS})
+endif()
+
+if(ANDROID OR CB_PCVR)
     target_compile_definitions(cannonball-dx PRIVATE CB_OPENXR=1)
     # stb_image (public domain) decodes the VR cabinet model's textures.
     FetchContent_Declare(
@@ -380,8 +396,28 @@ if(ANDROID)
     )
     FetchContent_MakeAvailable(cannonball_stb)
     target_include_directories(cannonball-dx PRIVATE "${cannonball_stb_SOURCE_DIR}")
-else()
-    add_executable(cannonball-dx ${SRCS})
+endif()
+
+if(CB_PCVR)
+    # OpenXR loader (Khronos, Apache-2.0), as openxr_loader.dll beside the exe.
+    set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(BUILD_API_LAYERS OFF CACHE BOOL "" FORCE)
+    set(BUILD_CONFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
+    set(DYNAMIC_LOADER ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        cannonball_openxr
+        GIT_REPOSITORY https://github.com/KhronosGroup/OpenXR-SDK.git
+        GIT_TAG release-1.1.65
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(cannonball_openxr)
+    target_link_libraries(cannonball-dx PRIVATE openxr_loader d3d11 dxgi)
+    target_include_directories(cannonball-dx PRIVATE
+        "${cannonball_openxr_SOURCE_DIR}/include"
+        "${cannonball_openxr_BINARY_DIR}/include")
+    add_custom_command(TARGET cannonball-dx POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:openxr_loader> $<TARGET_FILE_DIR:cannonball-dx>)
 endif()
 
 # --- ZIP ROM support -----------------------------------------------------------

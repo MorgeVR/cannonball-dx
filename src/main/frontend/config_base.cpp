@@ -254,6 +254,7 @@ void Config::load()
     video.vr_seat_height     = std::clamp(cfg.get_int("video.vr.seat_height",     0), -60, 60);
     video.vr_seat_forward    = std::clamp(cfg.get_int("video.vr.seat_forward",    0), -60, 60);
     video.vr_room_light      = std::clamp(cfg.get_int("video.vr.room_light",      2), 0, 4);
+    video.vr_pc_flip         = cfg.get_int("video.vr.pc_flip",                    1) ? 1 : 0;
     video.vsync         = cfg.get_int("video.vsync",           0); // Default OFF; user setting still takes precedence
     video.x_offset      = cfg.get_int("video.x_offset",        0); // Offset from calculated image X position
     video.y_offset      = cfg.get_int("video.y_offset",        0); // Offset from calculated image Y position
@@ -273,8 +274,8 @@ void Config::load()
     video.desaturate_edges = cfg.get_int("video.desaturate_edges", 4); // amount further desaturate towards edges (1=1%)
     video.brightboost   = cfg.get_int("video.brightboost",     0); // relative output brightness (1=1%)
     video.blargg        = cfg.get_int("video.blargg",          1); // Blargg filtering mode, 0=off
-#ifdef __ANDROID__
-    video.blargg        = 0;   // Quest: not offered (switching needs a video restart VR can't do)
+#if defined(__ANDROID__) || defined(CB_OPENXR)
+    video.blargg        = 0;   // VR: not offered (switching needs a video restart VR can't do)
 #endif
     video.saturation    = cfg.get_int("video.saturation",     30); // Blargg filter saturation, -1 to +1
     video.contrast      = cfg.get_int("video.contrast",        0); // Blargg filter contrast, -1 to +1
@@ -503,6 +504,7 @@ bool Config::save()
     cfg.put_int("video.vr.seat_height",         video.vr_seat_height);     // VR cabinet eye height adjust (cm)
     cfg.put_int("video.vr.seat_forward",        video.vr_seat_forward);    // VR cabinet eye forward adjust (cm)
     cfg.put_int("video.vr.room_light",          video.vr_room_light);      // VR cabinet room light 0-4
+    cfg.put_int("video.vr.pc_flip",             video.vr_pc_flip);         // PC VR image orientation fix
     cfg.put_int("video.x_offset",           video.x_offset);      // X offset
     cfg.put_int("video.y_offset",           video.y_offset);      // Y offset
     // JJP Additional configuration for CRT emulation

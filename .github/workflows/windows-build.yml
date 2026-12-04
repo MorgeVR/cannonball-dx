@@ -114,7 +114,54 @@ jobs:
       - name: Upload Windows release package
         uses: actions/upload-artifact@v4
         with:
-          name: cannonball-dx-windows-${{ github.ref_name }}-${{ github.sha }}
+          name: CannonBallDX-PC-${{ github.run_number }}
           if-no-files-found: error
           retention-days: 14
           path: dist/cannonball-dx
+
+      # ------------------------------------------------------------------
+      # PC VR (OpenXR): cannonball-dx-vr.exe, built in its own folder with
+      # the same vcpkg packages.
+      # ------------------------------------------------------------------
+      - name: Configure PC VR
+        shell: pwsh
+        run: |
+          cmake -S . -B build-vr -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            -DVCPKG_INSTALLED_DIR="${{ github.workspace }}/build/vcpkg_installed" `
+            -DVCPKG_FEATURE_FLAGS="manifests,registries,binarycaching" `
+            -DWITH_MARCH_NATIVE=OFF `
+            -DCB_PCVR=ON
+
+      - name: Build PC VR
+        shell: pwsh
+        run: cmake --build build-vr --config Release --parallel
+
+      - name: Assemble PC VR package
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "build-vr\Release\cannonball-dx-vr.exe")) { throw "cannonball-dx-vr.exe missing" }
+          if (-not (Test-Path "build-vr\Release\openxr_loader.dll")) { throw "openxr_loader.dll missing" }
+          $dist = "dist\cannonball-dx-vr"
+          New-Item -ItemType Directory -Force $dist | Out-Null
+          New-Item -ItemType Directory -Force "$dist\roms" | Out-Null
+          Copy-Item "build-vr\Release\cannonball-dx-vr.exe" $dist
+          Copy-Item "build-vr\Release\*.dll" $dist
+          Copy-Item "res" "$dist\res" -Recurse
+          # VR defaults (3D top-and-bottom, high resolution, VR settings)
+          Copy-Item "android\quest\config.xml" "$dist\config.xml"
+          Copy-Item "android\quest\vr_wheel.bmp" "$dist\res\vr_wheel.bmp"
+          Copy-Item "docs" "$dist\docs" -Recurse
+          Copy-Item "roms\roms.txt" "$dist\roms\roms.txt"
+          Copy-Item "README.txt" $dist
+          Write-Host "PC VR package contents:"
+          Get-ChildItem $dist -Recurse | Select-Object FullName
+
+      - name: Upload PC VR package
+        uses: actions/upload-artifact@v4
+        with:
+          name: CannonBallDX-PCVR-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 14
+          path: dist/cannonball-dx-vr

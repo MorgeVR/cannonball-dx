@@ -65,6 +65,9 @@ namespace vr
     // position can be adjusted by eye. Call every menu frame.
     void set_wheel_preview(bool on);
 
+    // PC: copy the latest game image (left eye) to the desktop window.
+    void mirror_to_window();
+
     // Arcade cabinet model state for the menu: "" when ready to use,
     // otherwise a short reason ("LOADING", "NO MODEL", "ERROR").
     std::string cabinet_state();
@@ -84,5 +87,6 @@ namespace vr
     inline void apply_settings() {}
     inline void set_wheel_preview(bool) {}
     inline std::string cabinet_state() { return "NO MODEL"; }
+    inline void mirror_to_window() {}
 #endif
 }

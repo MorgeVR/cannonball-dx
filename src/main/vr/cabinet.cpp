@@ -13,9 +13,8 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <filesystem>
 #include <set>
-#include <sys/stat.h>
-#include <dirent.h>
 
 #include <tinyxml2.h>
 #include "miniz.h"
@@ -668,11 +667,24 @@ namespace
 
     bool file_stamp(const std::string& p, uint64_t& size, int64_t& mtime)
     {
-        struct stat st;
-        if (stat(p.c_str(), &st) != 0) return false;
-        size = static_cast<uint64_t>(st.st_size);
-        mtime = static_cast<int64_t>(st.st_mtime);
+        std::error_code ec;
+        const auto s = std::filesystem::file_size(p, ec);
+        if (ec) return false;
+        const auto t = std::filesystem::last_write_time(p, ec);
+        if (ec) return false;
+        size = static_cast<uint64_t>(s);
+        mtime = static_cast<int64_t>(t.time_since_epoch().count());
         return true;
+    }
+
+    std::vector<std::string> list_dir(const std::string& folder)
+    {
+        std::vector<std::string> names;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(folder.empty() ? "." : folder, ec), end; !ec && it != end; it.increment(ec))
+            names.push_back(it->path().filename().string());
+        std::sort(names.begin(), names.end());
+        return names;
     }
 } // namespace
 
@@ -681,13 +693,7 @@ namespace
 // ------------------------------------------------------------------------
 std::string find_source(const std::string& folder)
 {
-    std::vector<std::string> names;
-    if (DIR* d = opendir(folder.empty() ? "." : folder.c_str()))
-    {
-        while (dirent* e = readdir(d)) names.push_back(e->d_name);
-        closedir(d);
-    }
-    std::sort(names.begin(), names.end());
+    const std::vector<std::string> names = list_dir(folder);
     const std::string pre = folder.empty() ? "" : folder + "/";
     for (const std::string& n : names)
     {
@@ -706,14 +712,8 @@ std::string find_source(const std::string& folder)
     }
     for (const std::string& n : names)
         if (ends_with(n, ".dae")) return pre + n;
-    if (DIR* d = opendir((pre + "cabinet").c_str()))
-    {
-        std::string found;
-        while (dirent* e = readdir(d))
-            if (found.empty() && ends_with(e->d_name, ".dae")) found = pre + "cabinet/" + e->d_name;
-        closedir(d);
-        if (!found.empty()) return found;
-    }
+    for (const std::string& n : list_dir(pre + "cabinet"))
+        if (ends_with(n, ".dae")) return pre + "cabinet/" + n;
     return "";
 }
 

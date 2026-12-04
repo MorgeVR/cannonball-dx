@@ -38,6 +38,7 @@ namespace scene
         float wheel_degrees;   // cabinet wheel rotation, + = anticlockwise (left)
         float eye_pos[3];      // eye position in the tracking space (for highlights)
         float room_light;      // 0 = dark room .. 1 = brightly lit
+        bool flip_y = false;   // view_proj draws upside down (PC): swap the front face
     };
 
     // Colour the empty space around the cabinet is cleared to, for this

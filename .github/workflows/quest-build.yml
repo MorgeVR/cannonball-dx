@@ -58,6 +58,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: CannonBallDX-VR-${{ github.run_number }}
+          name: CannonBallDX-Quest-${{ github.run_number }}
           path: out/CannonBallDX-VR.apk
           if-no-files-found: error

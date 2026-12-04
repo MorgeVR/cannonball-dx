@@ -430,7 +430,7 @@ void draw(const DrawParams& p)
     glDepthFunc(GL_LEQUAL);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
-    glFrontFace(GL_CCW);
+    glFrontFace(p.flip_y ? GL_CW : GL_CCW);
     glUniformMatrix4fv(u_view_proj, 1, GL_FALSE, p.view_proj);
     glUniform1i(u_tex, 0);
     glUniform4fv(u_screen, 1, g_screen_uv);
@@ -524,6 +524,7 @@ void draw(const DrawParams& p)
 
     // Restore.
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glFrontFace(GL_CCW);
     glDepthMask(depth_mask);
     if (depth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (cull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);

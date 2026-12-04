@@ -275,7 +275,7 @@ static std::string android_visible_rom_folder()
 
 static void show_rom_load_error()
 {
-#ifdef CB_OPENXR
+#if defined(CB_OPENXR) && defined(__ANDROID__)
     {
         std::string folder = android_visible_rom_folder();
         for (char& c : folder) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
@@ -1074,6 +1074,7 @@ static int main_loop_vr()
                 {
                     video.present_frame();
                     vr::end_image();
+                    vr::mirror_to_window();   // PC: show the game on the desktop too
                 }
                 video.swap_buffers();
                 renderedFrames++;
