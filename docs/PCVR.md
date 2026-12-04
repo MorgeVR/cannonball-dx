@@ -49,6 +49,12 @@ in the game folder, next to `cannonball-dx-vr.exe`, then choose
 **Video > VR SETTINGS > VIEW > CABINET**. Your own `wheel.bmp` also goes in
 the game folder.
 
+## Skybox
+
+A 360-degree panorama (`.exr`, `.hdr`, or `skybox.jpg`/`.png`) next to
+`cannonball-dx-vr.exe` can replace the dark background: see
+[QUEST-VR.md](QUEST-VR.md#skybox-360-degree-background).
+
 ## Settings
 
 All VR settings are in **Video > VR SETTINGS** and in `config.xml` (see

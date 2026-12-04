@@ -372,6 +372,8 @@ set(src_vr
     "${main_cpp_base}/vr/vr_scene.cpp"
     "${main_cpp_base}/vr/cabinet.hpp"
     "${main_cpp_base}/vr/cabinet.cpp"
+    "${main_cpp_base}/vr/skybox.hpp"
+    "${main_cpp_base}/vr/skybox.cpp"
 )
 if(ANDROID)
     add_library(cannonball-dx SHARED ${SRCS} ${src_vr})
@@ -396,6 +398,17 @@ if(ANDROID OR CB_PCVR)
     )
     FetchContent_MakeAvailable(cannonball_stb)
     target_include_directories(cannonball-dx PRIVATE "${cannonball_stb_SOURCE_DIR}")
+    # tinyexr (BSD-3-Clause) reads .exr skybox panoramas; uses miniz.
+    FetchContent_Declare(
+        cannonball_tinyexr
+        GIT_REPOSITORY https://github.com/syoyo/tinyexr.git
+        GIT_TAG 99a65f8e66169097219df405cf991a9dce1e3ff5
+    )
+    FetchContent_GetProperties(cannonball_tinyexr)
+    if(NOT cannonball_tinyexr_POPULATED)
+        FetchContent_Populate(cannonball_tinyexr)   # header only: no add_subdirectory
+    endif()
+    target_include_directories(cannonball-dx PRIVATE "${cannonball_tinyexr_SOURCE_DIR}")
 endif()
 
 if(CB_PCVR)

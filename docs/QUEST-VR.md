@@ -83,6 +83,21 @@ starts. Sit down before starting, or hold the Meta button to recentre. Use
 **SEAT HEIGHT** and **SEAT FORWARD** in VR SETTINGS to fine-tune where you
 sit. If the cabinet is not smooth, try a lower refresh rate (90 Hz).
 
+## Skybox (360-degree background)
+
+Instead of the dark background you can be surrounded by a 360-degree
+panorama, behind both the big screen and the arcade cabinet:
+
+1. Get an equirectangular panorama, for example a free one from
+   [Poly Haven](https://polyhaven.com/hdris) (public domain). Download it as
+   **EXR** or **HDR** at **4k** (1k and 2k look blurry in a headset; 8k is
+   fine on PC but is shrunk to 4k).
+2. Copy it into the `CannonBallDX` folder (PC: next to
+   `cannonball-dx-vr.exe`). Any `.exr` or `.hdr` file there is used, or name
+   a picture `skybox.jpg` / `skybox.png`.
+3. In **Video > VR SETTINGS** set **BACKGROUND** to **SKYBOX**. **SKY
+   ROTATION** turns the panorama, **SKY BRIGHTNESS** adjusts it.
+
 ## Settings
 
 In the headset, open the menu and go to **Video → VR SETTINGS**: view
@@ -102,6 +117,9 @@ in the `CannonBallDX` folder:
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
 | `video.vr.view` | 0 | 0 = big screen, 1 = arcade cabinet (see below) |
+| `video.vr.sky` | 0 | Background: 0 = dark, 1 = skybox panorama |
+| `video.vr.sky_yaw` | 0 | Skybox rotation, degrees |
+| `video.vr.sky_brightness` | 100 | Skybox brightness, percent |
 | `video.vr.room_light` | 2 | Cabinet view: room lighting, 0 (dark) to 4 (bright) |
 | `video.vr.seat_height` | 0 | Cabinet view: raise (+) or lower (-) your eyes in the seat, cm |
 | `video.vr.seat_forward` | 0 | Cabinet view: move your eyes forward (+) or back (-), cm |

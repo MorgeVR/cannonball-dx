@@ -39,6 +39,7 @@ namespace scene
         float eye_pos[3];      // eye position in the tracking space (for highlights)
         float room_light;      // 0 = dark room .. 1 = brightly lit
         bool flip_y = false;   // view_proj draws upside down (PC): swap the front face
+        bool floor = true;     // draw the floor (off when a skybox surrounds the cabinet)
     };
 
     // Colour the empty space around the cabinet is cleared to, for this
@@ -48,6 +49,17 @@ namespace scene
     // Draw the cabinet into the currently bound framebuffer (depth buffer
     // attached), already cleared. Saves and restores the GL state it uses.
     void draw(const DrawParams& p);
+
+    // --- Skybox (360-degree panorama background) --------------------------
+    // Look for a panorama in the game folder and load it in the background.
+    void start_sky_loading();
+    Status sky_status();
+    bool sky_ready_to_draw();   // uploads when loaded (GL context current)
+
+    // Draw the panorama over the whole viewport. inv_view_proj: inverse of
+    // projection * view with the eye's rotation only (no position).
+    // yaw_degrees turns the panorama; brightness 1 = as loaded.
+    void draw_sky(const float inv_view_proj[16], float yaw_degrees, float brightness);
 
     void destroy_gl();
 }

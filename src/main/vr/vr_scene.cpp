@@ -6,6 +6,7 @@
 
 #include "vr/vr_scene.hpp"
 #include "vr/cabinet.hpp"
+#include "vr/skybox.hpp"
 
 #include <SDL.h>
 #include <GLES3/gl3.h>
@@ -372,7 +373,164 @@ void main()
             out[12 + row] = point[row] - (R[row] * point[0] + R[3 + row] * point[1] + R[6 + row] * point[2]);
         out[15] = 1;
     }
+    // --- Skybox ----------------------------------------------------------
+    std::atomic<int> g_sky_status{ NONE };
+    std::unique_ptr<skybox::Image> g_sky_image;   // loaded, waiting for upload
+    GLuint g_sky_tex = 0, g_sky_prog = 0, g_sky_vao = 0;
+    GLint us_inv = -1, us_yaw = -1, us_bright = -1, us_tex = -1;
+
+    const char* SKY_VS = R"(#version 300 es
+out vec2 v_ndc;
+void main()
+{
+    // One triangle covering the screen.
+    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
+    v_ndc = p;
+    gl_Position = vec4(p, 1.0, 1.0);
+}
+)";
+
+    const char* SKY_FS = R"(#version 300 es
+precision highp float;
+in vec2 v_ndc;
+uniform mat4 u_inv;
+uniform vec2 u_yaw;          // cos, sin
+uniform float u_bright;
+uniform sampler2D u_tex;
+out vec4 o_color;
+void main()
+{
+    vec4 far = u_inv * vec4(v_ndc, 1.0, 1.0);
+    vec3 d = normalize(far.xyz / far.w);
+    d = vec3(u_yaw.x * d.x - u_yaw.y * d.z, d.y, u_yaw.y * d.x + u_yaw.x * d.z);
+    const float PI = 3.14159265;
+    // Equirectangular: -Z (straight ahead) is the middle of the image.
+    vec2 uv = vec2(0.5 + atan(d.x, -d.z) / (2.0 * PI), 0.5 - asin(clamp(d.y, -1.0, 1.0)) / PI);
+    o_color = vec4(textureLod(u_tex, uv, 0.0).rgb * u_bright, 1.0);
+}
+)";
+
+    void sky_loader()
+    {
+        const std::string source = skybox::find_source("");
+        if (source.empty())
+        {
+            g_sky_status = NONE;
+            return;
+        }
+        SDL_Log("VR skybox: %s", source.c_str());
+        auto img = std::make_unique<skybox::Image>();
+        std::string error;
+        if (!skybox::load(source, 4096, *img, error))
+        {
+            SDL_Log("VR skybox: %s", error.c_str());
+            g_sky_status = FAILED;
+            return;
+        }
+        SDL_Log("VR skybox: %dx%d", img->w, img->h);
+        std::lock_guard<std::mutex> l(g_lock);
+        g_sky_image = std::move(img);
+        g_sky_status = READY;
+    }
+
+    bool sky_upload()
+    {
+        std::unique_ptr<skybox::Image> img;
+        {
+            std::lock_guard<std::mutex> l(g_lock);
+            img = std::move(g_sky_image);
+        }
+        if (!img) return g_sky_tex != 0;
+        GLuint vs = compile(GL_VERTEX_SHADER, SKY_VS), fs = compile(GL_FRAGMENT_SHADER, SKY_FS);
+        if (!vs || !fs) return false;
+        g_sky_prog = glCreateProgram();
+        glAttachShader(g_sky_prog, vs);
+        glAttachShader(g_sky_prog, fs);
+        glLinkProgram(g_sky_prog);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        GLint ok = 0;
+        glGetProgramiv(g_sky_prog, GL_LINK_STATUS, &ok);
+        if (!ok) { glDeleteProgram(g_sky_prog); g_sky_prog = 0; return false; }
+        us_inv = glGetUniformLocation(g_sky_prog, "u_inv");
+        us_yaw = glGetUniformLocation(g_sky_prog, "u_yaw");
+        us_bright = glGetUniformLocation(g_sky_prog, "u_bright");
+        us_tex = glGetUniformLocation(g_sky_prog, "u_tex");
+        glGenVertexArrays(1, &g_sky_vao);
+
+        GLint prev = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev);
+        glGenTextures(1, &g_sky_tex);
+        glBindTexture(GL_TEXTURE_2D, g_sky_tex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, img->w, img->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, img->rgba.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev));
+        SDL_Log("VR skybox: uploaded");
+        return true;
+    }
 }   // namespace
+
+void start_sky_loading()
+{
+    int expected = NONE;
+    if (!g_sky_status.compare_exchange_strong(expected, LOADING)) return;
+    std::thread(sky_loader).detach();
+}
+
+Status sky_status() { return static_cast<Status>(g_sky_status.load()); }
+
+bool sky_ready_to_draw()
+{
+    if (g_sky_tex) return true;
+    if (g_sky_status != READY) return false;
+    if (!sky_upload())
+    {
+        g_sky_status = FAILED;
+        return false;
+    }
+    return true;
+}
+
+void draw_sky(const float inv_view_proj[16], float yaw_degrees, float brightness)
+{
+    if (!g_sky_tex || !g_sky_prog) return;
+    GLint prev_prog = 0, prev_vao = 0, prev_active = 0, prev_tex0 = 0;
+    GLboolean depth = glIsEnabled(GL_DEPTH_TEST), cull = glIsEnabled(GL_CULL_FACE), blend = glIsEnabled(GL_BLEND);
+    GLboolean depth_mask = GL_TRUE;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev_prog);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prev_vao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &prev_active);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex0);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
+
+    glUseProgram(g_sky_prog);
+    glBindVertexArray(g_sky_vao);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_FALSE);
+    glUniformMatrix4fv(us_inv, 1, GL_FALSE, inv_view_proj);
+    const float a = yaw_degrees * 3.14159265f / 180.0f;
+    glUniform2f(us_yaw, std::cos(a), std::sin(a));
+    glUniform1f(us_bright, brightness);
+    glUniform1i(us_tex, 0);
+    glBindTexture(GL_TEXTURE_2D, g_sky_tex);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glDepthMask(depth_mask);
+    if (depth) glEnable(GL_DEPTH_TEST);
+    if (cull) glEnable(GL_CULL_FACE);
+    if (blend) glEnable(GL_BLEND);
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex0));
+    glActiveTexture(static_cast<GLenum>(prev_active));
+    glBindVertexArray(static_cast<GLuint>(prev_vao));
+    glUseProgram(static_cast<GLuint>(prev_prog));
+}
 
 void start_loading()
 {
@@ -450,7 +608,7 @@ void draw(const DrawParams& p)
     mat_mul(p.model, wheel_local, wheel_model);
 
     // Floor first (opaque, under everything).
-    if (g_floor_first >= 0)
+    if (g_floor_first >= 0 && p.floor)
     {
         glUniformMatrix4fv(u_model, 1, GL_FALSE, p.model);
         glUniform1i(u_mode, 3);
@@ -546,6 +704,10 @@ void background(float room_light, float rgb[3])
 
 void destroy_gl()
 {
+    if (g_sky_tex) glDeleteTextures(1, &g_sky_tex);
+    if (g_sky_prog) glDeleteProgram(g_sky_prog);
+    if (g_sky_vao) glDeleteVertexArrays(1, &g_sky_vao);
+    g_sky_tex = g_sky_prog = g_sky_vao = 0;
     if (!g_uploaded) return;
     if (!g_textures.empty()) glDeleteTextures(static_cast<GLsizei>(g_textures.size()), g_textures.data());
     g_textures.clear();

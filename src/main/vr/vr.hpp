@@ -65,6 +65,9 @@ namespace vr
     // position can be adjusted by eye. Call every menu frame.
     void set_wheel_preview(bool on);
 
+    // Skybox state for the menu: "" when ready, else "LOADING", "NO IMAGE", "ERROR".
+    std::string sky_state();
+
     // PC: copy the latest game image (left eye) to the desktop window.
     void mirror_to_window();
 
@@ -88,5 +91,6 @@ namespace vr
     inline void set_wheel_preview(bool) {}
     inline std::string cabinet_state() { return "NO MODEL"; }
     inline void mirror_to_window() {}
+    inline std::string sky_state() { return "NO IMAGE"; }
 #endif
 }

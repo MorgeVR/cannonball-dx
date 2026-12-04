@@ -154,6 +154,9 @@ struct video_settings_t
     int vr_seat_height = 0;      // VR cabinet: eye height adjustment (cm)
     int vr_seat_forward = 0;     // VR cabinet: eye forward adjustment (cm)
     int vr_room_light = 2;       // VR cabinet: room lighting 0 (dark) .. 4 (bright)
+    int vr_sky = 0;              // VR background: 0 dark, 1 skybox panorama
+    int vr_sky_yaw = 0;          // VR skybox rotation (degrees)
+    int vr_sky_bright = 100;     // VR skybox brightness (%)
     int vr_pc_flip = 1;          // PC VR: turn images upside down for Direct3D (0 if shown upside down)
 };
 

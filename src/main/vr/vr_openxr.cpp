@@ -193,6 +193,9 @@ namespace
         GLuint game_fbo = 0, game_tex = 0;
         int game_w = 0, game_h = 0;
         bool game_in_texture = false;   // this frame's game image went to game_tex
+        XrCompositionLayerProjection proj_layer{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
+        XrCompositionLayerProjectionView proj_views[2] = { { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW },
+                                                           { XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW } };
         GLuint last_src_fbo = 0;        // last game image, for the desktop mirror
         int last_src_w = 0, last_src_h = 0;
 
@@ -1319,7 +1322,41 @@ namespace
     }
 
     // Render both eyes and submit them as a projection layer.
-    bool submit_cabinet()
+    // Column-major 4x4 inverse (general).
+    bool mat_inverse(const float* m, float* out)
+    {
+        float inv[16];
+        inv[0] = m[5]*m[10]*m[15] - m[5]*m[11]*m[14] - m[9]*m[6]*m[15] + m[9]*m[7]*m[14] + m[13]*m[6]*m[11] - m[13]*m[7]*m[10];
+        inv[4] = -m[4]*m[10]*m[15] + m[4]*m[11]*m[14] + m[8]*m[6]*m[15] - m[8]*m[7]*m[14] - m[12]*m[6]*m[11] + m[12]*m[7]*m[10];
+        inv[8] = m[4]*m[9]*m[15] - m[4]*m[11]*m[13] - m[8]*m[5]*m[15] + m[8]*m[7]*m[13] + m[12]*m[5]*m[11] - m[12]*m[7]*m[9];
+        inv[12] = -m[4]*m[9]*m[14] + m[4]*m[10]*m[13] + m[8]*m[5]*m[14] - m[8]*m[6]*m[13] - m[12]*m[5]*m[10] + m[12]*m[6]*m[9];
+        inv[1] = -m[1]*m[10]*m[15] + m[1]*m[11]*m[14] + m[9]*m[2]*m[15] - m[9]*m[3]*m[14] - m[13]*m[2]*m[11] + m[13]*m[3]*m[10];
+        inv[5] = m[0]*m[10]*m[15] - m[0]*m[11]*m[14] - m[8]*m[2]*m[15] + m[8]*m[3]*m[14] + m[12]*m[2]*m[11] - m[12]*m[3]*m[10];
+        inv[9] = -m[0]*m[9]*m[15] + m[0]*m[11]*m[13] + m[8]*m[1]*m[15] - m[8]*m[3]*m[13] - m[12]*m[1]*m[11] + m[12]*m[3]*m[9];
+        inv[13] = m[0]*m[9]*m[14] - m[0]*m[10]*m[13] - m[8]*m[1]*m[14] + m[8]*m[2]*m[13] + m[12]*m[1]*m[10] - m[12]*m[2]*m[9];
+        inv[2] = m[1]*m[6]*m[15] - m[1]*m[7]*m[14] - m[5]*m[2]*m[15] + m[5]*m[3]*m[14] + m[13]*m[2]*m[7] - m[13]*m[3]*m[6];
+        inv[6] = -m[0]*m[6]*m[15] + m[0]*m[7]*m[14] + m[4]*m[2]*m[15] - m[4]*m[3]*m[14] - m[12]*m[2]*m[7] + m[12]*m[3]*m[6];
+        inv[10] = m[0]*m[5]*m[15] - m[0]*m[7]*m[13] - m[4]*m[1]*m[15] + m[4]*m[3]*m[13] + m[12]*m[1]*m[7] - m[12]*m[3]*m[5];
+        inv[14] = -m[0]*m[5]*m[14] + m[0]*m[6]*m[13] + m[4]*m[1]*m[14] - m[4]*m[2]*m[13] - m[12]*m[1]*m[6] + m[12]*m[2]*m[5];
+        inv[3] = -m[1]*m[6]*m[11] + m[1]*m[7]*m[10] + m[5]*m[2]*m[11] - m[5]*m[3]*m[10] - m[9]*m[2]*m[7] + m[9]*m[3]*m[6];
+        inv[7] = m[0]*m[6]*m[11] - m[0]*m[7]*m[10] - m[4]*m[2]*m[11] + m[4]*m[3]*m[10] + m[8]*m[2]*m[7] - m[8]*m[3]*m[6];
+        inv[11] = -m[0]*m[5]*m[11] + m[0]*m[7]*m[9] + m[4]*m[1]*m[11] - m[4]*m[3]*m[9] - m[8]*m[1]*m[7] + m[8]*m[3]*m[5];
+        inv[15] = m[0]*m[5]*m[10] - m[0]*m[6]*m[9] - m[4]*m[1]*m[10] + m[4]*m[2]*m[9] + m[8]*m[1]*m[6] - m[8]*m[2]*m[5];
+        const float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
+        if (std::fabs(det) < 1e-12f) return false;
+        for (int i = 0; i < 16; ++i) out[i] = inv[i] / det;
+        return true;
+    }
+
+    // The skybox background is chosen and its image is on the GPU.
+    bool sky_active()
+    {
+        return config.video.vr_sky && !ctx.eyes_failed && scene::sky_ready_to_draw();
+    }
+
+    // Draw both eyes (skybox and/or cabinet) into the eye swapchains and
+    // fill ctx.proj_layer, which then goes into xrEndFrame.
+    bool render_eyes(bool cabinet, bool sky)
     {
         if (ctx.eye_w == 0 && !create_eyes())
         {
@@ -1349,7 +1386,7 @@ namespace
 
         const float crop = ctx.frame_w > 320 && config.video.widescreen ? 320.0f / ctx.frame_w : 1.0f;
         const float room = std::clamp(config.video.vr_room_light, 0, 4) / 4.0f;
-        XrCompositionLayerProjectionView pv[2];
+        XrCompositionLayerProjectionView* pv = ctx.proj_views;
         for (int eye = 0; eye < 2; ++eye)
         {
             Chain& e = ctx.eyes[eye];
@@ -1375,6 +1412,18 @@ namespace
 #endif
             view_matrix(views[eye].pose, view);
             mat_mul(proj, view, dp.view_proj);
+            if (sky)
+            {
+                // Rotation only: the panorama is infinitely far away.
+                XrPosef turn = views[eye].pose;
+                turn.position = { 0.0f, 0.0f, 0.0f };
+                float view_rot[16], vp_rot[16], inv[16];
+                view_matrix(turn, view_rot);
+                mat_mul(proj, view_rot, vp_rot);
+                if (mat_inverse(vp_rot, inv))
+                    scene::draw_sky(inv, static_cast<float>(config.video.vr_sky_yaw), config.video.vr_sky_bright / 100.0f);
+            }
+            dp.floor = !sky;
             std::memcpy(dp.model, model, sizeof(model));
             dp.game_tex = ctx.game_tex;
             eye_rect(eye, dp.eye_rect);
@@ -1384,7 +1433,7 @@ namespace
             dp.eye_pos[1] = views[eye].pose.position.y;
             dp.eye_pos[2] = views[eye].pose.position.z;
             dp.room_light = room;
-            scene::draw(dp);
+            if (cabinet) scene::draw(dp);
 
             chain_end(e, false);
 
@@ -1396,23 +1445,10 @@ namespace
             pv[eye].subImage.imageArrayIndex = 0;
         }
 
-        XrCompositionLayerProjection layer{ XR_TYPE_COMPOSITION_LAYER_PROJECTION };
-        layer.space = ctx.local;
-        layer.viewCount = 2;
-        layer.views = pv;
-        const XrCompositionLayerBaseHeader* layers[1] = { reinterpret_cast<const XrCompositionLayerBaseHeader*>(&layer) };
-        XrFrameEndInfo fe{ XR_TYPE_FRAME_END_INFO };
-        fe.displayTime = ctx.frame_state.predictedDisplayTime;
-        fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-        fe.layerCount = 1;
-        fe.layers = layers;
-        {
-#ifdef _WIN32
-            RuntimeState rs;
-#endif
-            ok(xrEndFrame(ctx.session, &fe), "xrEndFrame");
-        }
-        ctx.frame_begun = false;
+        ctx.proj_layer = { XR_TYPE_COMPOSITION_LAYER_PROJECTION };
+        ctx.proj_layer.space = ctx.local;
+        ctx.proj_layer.viewCount = 2;
+        ctx.proj_layer.views = pv;
         return true;
     }
 
@@ -1476,16 +1512,21 @@ namespace
         return 2;
     }
 
-    void submit(int layer_count, const XrCompositionLayerQuad* quads)
+    // End the frame with: the projection layer (skybox / cabinet) if
+    // with_projection, then the quads (screen, wheel) in front of it.
+    void submit(int layer_count, const XrCompositionLayerQuad* quads, bool with_projection = false)
     {
-        const XrCompositionLayerBaseHeader* layers[3];
+        const XrCompositionLayerBaseHeader* layers[4];
+        uint32_t n = 0;
+        if (with_projection)
+            layers[n++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&ctx.proj_layer);
         for (int i = 0; i < layer_count && i < 3; ++i)
-            layers[i] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
+            layers[n++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&quads[i]);
         XrFrameEndInfo fe{ XR_TYPE_FRAME_END_INFO };
         fe.displayTime = ctx.frame_state.predictedDisplayTime;
         fe.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
-        fe.layerCount = static_cast<uint32_t>(layer_count);
-        fe.layers = layer_count ? layers : nullptr;
+        fe.layerCount = n;
+        fe.layers = n ? layers : nullptr;
 #ifdef _WIN32
         RuntimeState rs;
 #endif
@@ -1638,7 +1679,8 @@ bool init()
     ws.lock_two_hand = static_cast<float>(config.video.vr_wheel_lock);
     ws.lock_one_hand = static_cast<float>(config.video.vr_wheel_lock_one);
     ctx.wheel = Wheel(ws);
-    scene::start_loading();   // cabinet model, if the player has added one
+    scene::start_loading();       // cabinet model, if the player has added one
+    scene::start_sky_loading();   // skybox panorama, likewise
 #ifdef _WIN32
     SDL_GL_SetSwapInterval(0);   // the headset sets the pace, not the monitor
 #endif
@@ -1678,6 +1720,17 @@ void apply_settings()
 }
 
 void set_wheel_preview(bool on) { ctx.wheel_preview = on; }
+
+std::string sky_state()
+{
+    switch (scene::sky_status())
+    {
+        case scene::READY:   return ctx.eyes_failed ? "ERROR" : "";
+        case scene::LOADING: return "LOADING";
+        case scene::FAILED:  return "ERROR";
+        default:             return "NO IMAGE";
+    }
+}
 
 std::string cabinet_state()
 {
@@ -1837,8 +1890,12 @@ void mirror_to_window()
 void end_frame()
 {
     if (!ctx.frame_begun) return;
-    if (ctx.frame_state.shouldRender && cabinet_view() && ctx.game_tex && submit_cabinet())
+    const bool sky = ctx.frame_state.shouldRender && sky_active();
+    if (ctx.frame_state.shouldRender && cabinet_view() && ctx.game_tex && render_eyes(true, sky))
+    {
+        submit(0, nullptr, true);
         return;
+    }
     if (!ctx.wheel_tried && ctx.screen.sc != XR_NULL_HANDLE)
         load_wheel();   // after the screen swapchain, so it can match its colour format
 
@@ -1848,7 +1905,9 @@ void end_frame()
         n = build_layers(quads);
     if (ctx.frame_state.shouldRender && wheel_visible())
         quads[n++] = make_wheel_quad();   // drawn after (in front of) the screen
-    submit(n, quads);
+    // Skybox behind the big screen.
+    const bool behind = sky && render_eyes(false, true);
+    submit(n, quads, behind);
 }
 
 #ifndef __ANDROID__

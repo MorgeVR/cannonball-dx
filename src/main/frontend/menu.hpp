@@ -203,7 +203,7 @@ protected:
 
     static constexpr const char* VR_SETTINGS_ENTRY = "VR SETTINGS";
     // Adjustable rows of the VR page, in order; then RESET and BACK.
-    enum VrRow { VR_VIEW, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_SCREEN_DISTANCE, VR_SCREEN_SIZE,
+    enum VrRow { VR_VIEW, VR_SKY, VR_SKY_YAW, VR_SKY_BRIGHT, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD, VR_SCREEN_DISTANCE, VR_SCREEN_SIZE,
                  VR_SCREEN_HEIGHT, VR_SWAP_EYES, VR_REFRESH, VR_SHOW_WHEEL, VR_WHEEL_DISTANCE,
                  VR_WHEEL_HEIGHT, VR_WHEEL_SIZE, VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_ROWS };
 
@@ -213,6 +213,13 @@ protected:
         std::string frac = std::to_string(a % 100);
         if (frac.size() < 2) frac = "0" + frac;
         return std::string(cm < 0 ? "-" : "") + std::to_string(a / 100) + "." + frac + "M";
+    }
+
+    static std::string vr_sky_text()
+    {
+        if (!config.video.vr_sky) return "BACKGROUND DARK";
+        const std::string state = vr::sky_state();
+        return state.empty() ? "BACKGROUND SKYBOX" : "BACKGROUND SKYBOX - " + state;
     }
 
     static std::string vr_view_text()
@@ -230,6 +237,9 @@ protected:
         switch (row)
         {
             case VR_VIEW:            return vr_view_text();
+            case VR_SKY:             return vr_sky_text();
+            case VR_SKY_YAW:         return "SKY ROTATION " + std::to_string(v.vr_sky_yaw) + " DEG";
+            case VR_SKY_BRIGHT:      return "SKY BRIGHTNESS " + std::to_string(v.vr_sky_bright) + "%";
             case VR_ROOM_LIGHT:      return "ROOM LIGHT " + std::to_string(v.vr_room_light);
             case VR_SEAT_HEIGHT:     return "SEAT HEIGHT " + cm(v.vr_seat_height);
             case VR_SEAT_FORWARD:    return "SEAT FORWARD " + cm(v.vr_seat_forward);
@@ -268,7 +278,7 @@ protected:
                              VR_WHEEL_TILT, VR_TURN_TWO, VR_TURN_ONE, VR_BACK };
                 break;
             default:
-                vr_items = { VR_VIEW, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD,
+                vr_items = { VR_VIEW, VR_SKY, VR_SKY_YAW, VR_SKY_BRIGHT, VR_ROOM_LIGHT, VR_SEAT_HEIGHT, VR_SEAT_FORWARD,
 #ifdef __ANDROID__
                              VR_REFRESH,   // PC headsets: set in the headset's own software
 #endif
@@ -315,6 +325,9 @@ protected:
         switch (row)
         {
             case VR_VIEW:            v.vr_view ^= 1; break;
+            case VR_SKY:             v.vr_sky ^= 1; break;
+            case VR_SKY_YAW:         v.vr_sky_yaw = ((v.vr_sky_yaw + direction * 15) % 360 + 360) % 360; break;
+            case VR_SKY_BRIGHT:      vr_step(v.vr_sky_bright,      direction, 10, 20, 200); break;
             case VR_ROOM_LIGHT:      vr_step(v.vr_room_light,      direction, 1, 0, 4); break;
             case VR_SEAT_HEIGHT:     vr_step(v.vr_seat_height,     direction, 2, -60, 60); break;
             case VR_SEAT_FORWARD:    vr_step(v.vr_seat_forward,    direction, 2, -60, 60); break;
@@ -352,7 +365,8 @@ protected:
     void reset_vr_settings()
     {
         auto& v = config.video;
-        v.vr_seat_height = 0; v.vr_seat_forward = 0; v.vr_room_light = 2;   // the view itself is kept
+        v.vr_seat_height = 0; v.vr_seat_forward = 0; v.vr_room_light = 2;   // view and background are kept
+        v.vr_sky_yaw = 0; v.vr_sky_bright = 100;
         v.vr_screen_distance = 300; v.vr_screen_width = 400; v.vr_screen_height = -15;
         v.vr_swap_eyes = 0; v.vr_refresh = 120;
         v.vr_wheel_show = 1; v.vr_wheel_distance = 42; v.vr_wheel_height = -32;
@@ -1240,7 +1254,10 @@ protected:
         if (menu_selected == &menu_vr)
         {
             for (size_t i = 0; i < vr_items.size() && i < menu_vr.size(); ++i)
+            {
                 if (vr_items[i] == VR_VIEW) menu_vr[i] = vr_view_text();   // loading state changes
+                if (vr_items[i] == VR_SKY) menu_vr[i] = vr_sky_text();
+            }
             const int item = vr_item(cursor);
             int direction = 0;
             if (input.has_pressed(Input::RIGHT))
