@@ -40,7 +40,12 @@ If no headset or runtime is found, the game starts normally on the monitor.
 | Menu | Right thumbstick click (or left menu button) | Left or right thumbstick click | Left menu button (WMR: right thumbstick click) |
 | Menus | Thumbsticks | Thumbsticks | Trackpads / thumbsticks |
 
-Keyboard, gamepads and racing wheels work as on the PC version as well.
+Racing wheels (with force feedback), pedals, shifters, gamepads and the
+keyboard work as in the normal PC version, set up in the CannonBall DX
+controls menu. The VR controllers take over only while you use them
+(holding the wheel, a trigger or the thumbstick) and hand control back to
+the real wheel a moment after you let go. The cabinet's wheel and the
+floating wheel follow whichever you drive with.
 
 ## Arcade cabinet
 

@@ -24,6 +24,8 @@ The additional work in this fork was developed with assistance from **ChatGPT by
 > | **CannonBall DX VR for PC VR** (`.zip`) | Quest via Link / Air Link / Virtual Desktop, SteamVR (Index, Vive), Windows MR | The same full VR, through OpenXR on Windows |
 > | **CannonBall DX 3D for PC** (`.zip`) | Monitors, 3D TVs, Virtual Desktop and other screen-sharing apps | The normal game with layered stereo 3D (side by side / top and bottom) |
 >
+> Both PC versions keep all CannonBall DX controls: **racing wheels with force feedback**, separate pedals and shifters, gamepads with rumble, keyboard. In PC VR you can also drive with a real wheel and pedals; the cabinet's wheel turns with yours.
+>
 > You need your own OutRun ROMs. The arcade cabinet model and skybox panoramas are free downloads you add yourself.
 > Guides: [Meta Quest](docs/QUEST-VR.md) · [PC VR](docs/PCVR.md) · [Stereo 3D](docs/STEREO-3D.md)
 

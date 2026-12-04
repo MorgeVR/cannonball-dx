@@ -219,6 +219,8 @@ namespace
         bool key_state[20] = {};        // last state sent per Input::presses
         bool sticks_dir[4] = {};        // menu stick directions, with hysteresis
         bool rumbling = false;          // haptics currently playing
+        Uint64 vr_drive_until = 0;      // VR controllers drive until then (ms); otherwise
+                                        // a real wheel / pedals / gamepad keeps control
     };
 
     Context ctx;
@@ -1175,11 +1177,20 @@ namespace
         return config.video.vr_wheel_show && cannonball::state == cannonball::STATE_GAME;
     }
 
+    // Steering to show on the drawn wheels (-1 left .. 1 right): the VR
+    // controllers while they drive, otherwise the game's steering input
+    // (real racing wheel, gamepad, keyboard).
+    float visual_steering()
+    {
+        if (SDL_GetTicks64() < ctx.vr_drive_until) return ctx.wheel.steering();
+        return std::clamp((static_cast<int>(oinputs.input_steering) - 0x80) / 64.0f, -1.0f, 1.0f);
+    }
+
     XrCompositionLayerQuad make_wheel_quad()
     {
         // Turn the drawn wheel with the steering: full lock = the two-handed
         // lock angle, whichever way the player steers (hands or stick).
-        const float spin = -ctx.wheel.steering() * static_cast<float>(config.video.vr_wheel_lock);
+        const float spin = -visual_steering() * static_cast<float>(config.video.vr_wheel_lock);
         const float pi = 3.14159265f;
         const float tilt = -static_cast<float>(config.video.vr_wheel_tilt) * pi / 180.0f;   // top away from player
         const float a = spin * pi / 180.0f;
@@ -1437,7 +1448,7 @@ namespace
             dp.game_tex = ctx.game_tex;
             eye_rect(eye, dp.eye_rect);
             dp.crop = crop;
-            dp.wheel_degrees = -ctx.wheel.steering() * static_cast<float>(config.video.vr_wheel_lock);
+            dp.wheel_degrees = -visual_steering() * static_cast<float>(config.video.vr_wheel_lock);
             dp.eye_pos[0] = views[eye].pose.position.x;
             dp.eye_pos[1] = views[eye].pose.position.y;
             dp.eye_pos[2] = views[eye].pose.position.z;
@@ -1780,11 +1791,28 @@ void update_controls()
     const bool in_game = cannonball::state == cannonball::STATE_GAME;
     ctx.wheel.update(left, right, in_game ? lstick.x : 0.0f, static_cast<float>(frame_delta()));
 
-    input.vr_axes = true;
-    input.a_wheel = ctx.wheel.steering_axis();
-    input.wheel   = input.a_wheel;
-    input.a_accel = pedal_axis(get_float(ctx.a_trigger, 1));
-    input.a_brake = pedal_axis(get_float(ctx.a_trigger, 0));
+    // The VR controllers drive only while used (wheel held, stick steering,
+    // a trigger pressed) and for a moment after; otherwise the steering and
+    // pedal values stay with real devices (racing wheel, pedals, gamepad).
+    const float trig_accel = get_float(ctx.a_trigger, 1), trig_brake = get_float(ctx.a_trigger, 0);
+    const Uint64 now_ms = SDL_GetTicks64();
+    if (ctx.wheel.mode() != Wheel::NONE || trig_accel > 0.05f || trig_brake > 0.05f)
+        ctx.vr_drive_until = now_ms + 1500;
+    if (now_ms < ctx.vr_drive_until)
+    {
+        input.vr_axes = true;
+        input.a_wheel = ctx.wheel.steering_axis();
+        input.wheel   = input.a_wheel;
+        input.a_accel = pedal_axis(trig_accel);
+        input.a_brake = pedal_axis(trig_brake);
+    }
+    else if (input.vr_axes)
+    {
+        // Hand back: neutral until the real device next reports.
+        input.vr_axes = false;
+        input.a_wheel = input.wheel = 0x80;
+        input.a_accel = input.a_brake = 0;
+    }
 
     // --- Buttons ---------------------------------------------------------------
     const bool a = get_bool(ctx.a_button_a), b = get_bool(ctx.a_button_b);
