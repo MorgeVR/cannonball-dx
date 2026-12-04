@@ -23,12 +23,22 @@ jobs:
     runs-on: windows-2022
 
     env:
-      VCPKG_ROOT: C:\vcpkg
+      # Our own vcpkg at the manifest's baseline: the runner's preinstalled
+      # vcpkg moves on (newer tools broke the angle port's build).
+      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
       VCPKG_DEFAULT_TRIPLET: x64-windows
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Set up vcpkg (pinned)
+        shell: pwsh
+        run: |
+          $baseline = (Get-Content vcpkg-configuration.json | ConvertFrom-Json).'default-registry'.baseline
+          git clone https://github.com/microsoft/vcpkg.git "$env:VCPKG_ROOT"
+          git -C "$env:VCPKG_ROOT" checkout $baseline
+          & "$env:VCPKG_ROOT\bootstrap-vcpkg.bat" -disableMetrics
 
       - name: Verify build tools
         shell: pwsh
