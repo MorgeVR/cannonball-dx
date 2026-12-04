@@ -90,11 +90,11 @@ panorama, behind both the big screen and the arcade cabinet:
 
 1. Get an equirectangular panorama, for example a free one from
    [Poly Haven](https://polyhaven.com/hdris) (public domain). Download it as
-   **EXR** or **HDR** at **4k** (1k and 2k look blurry in a headset; 8k is
-   fine on PC but is shrunk to 4k).
+   **EXR** or **HDR** at **4k** (1k and 2k look blurry in a headset). On PC
+   VR, 8k is used at full detail; the Quest shrinks larger images to 4k.
 2. Copy it into the `CannonBallDX` folder (PC: next to
-   `cannonball-dx-vr.exe`). Any `.exr` or `.hdr` file there is used, or name
-   a picture `skybox.jpg` / `skybox.png`.
+   `cannonball-dx-vr.exe`). The first `.exr` or `.hdr` file there (by name)
+   is used; a file named `skybox.exr` / `.hdr` / `.jpg` / `.png` always wins.
 3. In **Video > VR SETTINGS** set **BACKGROUND** to **SKYBOX**. **SKY
    ROTATION** turns the panorama, **SKY BRIGHTNESS** adjusts it.
 

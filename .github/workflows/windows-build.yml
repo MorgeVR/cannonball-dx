@@ -151,6 +151,13 @@ jobs:
           Copy-Item "res" "$dist\res" -Recurse
           # VR defaults (3D top-and-bottom, high resolution, VR settings)
           Copy-Item "android\quest\config.xml" "$dist\config.xml"
+          # Lamp outputs over the network (TCP 8000, for real cabinets) off by
+          # default in VR: avoids the Windows firewall prompt. <network>1</network>
+          # turns it back on.
+          $cfg = Get-Content "$dist\config.xml" -Raw
+          $cfg = $cfg -replace '</config>', "    <outputs>`r`n        <network>0</network>`r`n    </outputs>`r`n</config>"
+          Set-Content "$dist\config.xml" $cfg -NoNewline
+          if (-not (Select-String -Path "$dist\config.xml" -Pattern "<network>0</network>" -Quiet)) { throw "outputs block missing" }
           Copy-Item "android\quest\vr_wheel.bmp" "$dist\res\vr_wheel.bmp"
           Copy-Item "docs" "$dist\docs" -Recurse
           Copy-Item "roms\roms.txt" "$dist\roms\roms.txt"

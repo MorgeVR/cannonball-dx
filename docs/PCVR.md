@@ -61,6 +61,13 @@ All VR settings are in **Video > VR SETTINGS** and in `config.xml` (see
 [QUEST-VR.md](QUEST-VR.md#settings)). The refresh rate is set in your
 headset's PC software instead. The Blargg CRT filter is not available in VR.
 
+## Network lamp output
+
+CannonBall DX can send cabinet lamp states to output software (see
+`EXTERNAL_OUTPUTS.md`) over TCP port 8000. In the PC VR package this is off
+by default, so Windows does not ask for firewall access. To turn it on, set
+`<network>1</network>` in the `<outputs>` block of `config.xml`.
+
 ## Troubleshooting
 
 - **The picture is upside down in the headset**: set

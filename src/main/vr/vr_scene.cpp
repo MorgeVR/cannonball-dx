@@ -421,7 +421,12 @@ void main()
         SDL_Log("VR skybox: %s", source.c_str());
         auto img = std::make_unique<skybox::Image>();
         std::string error;
-        if (!skybox::load(source, 4096, *img, error))
+#ifdef __ANDROID__
+        const int max_width = 4096;   // Quest: memory while decoding
+#else
+        const int max_width = 8192;   // PC
+#endif
+        if (!skybox::load(source, max_width, *img, error))
         {
             SDL_Log("VR skybox: %s", error.c_str());
             g_sky_status = FAILED;
