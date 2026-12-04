@@ -27,6 +27,14 @@ The additional work in this fork was developed with assistance from **ChatGPT by
 > You need your own OutRun ROMs. The arcade cabinet model and skybox panoramas are free downloads you add yourself.
 > Guides: [Meta Quest](docs/QUEST-VR.md) · [PC VR](docs/PCVR.md) · [Stereo 3D](docs/STEREO-3D.md)
 
+<p align="center">
+<img src="screenshots/vr-cabinet-room.jpg" alt="OutRun Deluxe cabinet in VR, in a billiard hall skybox" width="49%">
+<img src="screenshots/vr-cabinet-seat.jpg" alt="Driver's seat view of the cabinet in VR" width="49%">
+<br>
+<img src="screenshots/vr-big-screen.jpg" alt="Big screen view in VR with the floating wheel" width="49%">
+<img src="screenshots/vr-settings.jpg" alt="VR settings menu" width="49%">
+</p>
+
 ![CannonBall DX 21:9 Gameplay](screenshots/cannonballdx219.jpg)
 
 ---
