@@ -49,7 +49,7 @@ the game copies what is in its private folder over to `CannonBallDX`.
 | A / X | Gear (follows the game's gear setting; with two-button gears, X = low, A = high) |
 | B | Change view; Back in menus |
 | Y | Start |
-| Left menu button (≡) | CannonBall menu |
+| Right thumbstick click, or left menu button (≡) | CannonBall menu |
 | Thumbsticks | Move around menus; A selects |
 | Hold the Meta button | Recentre the screen |
 

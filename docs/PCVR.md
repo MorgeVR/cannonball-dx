@@ -37,7 +37,7 @@ If no headset or runtime is found, the game starts normally on the monitor.
 | Gear | A / X | A (right) / A (left) | Trackpad click |
 | View / back | B | B (right) | Right menu button |
 | Start | Y | B (left) | - |
-| Menu | Left menu button | Left thumbstick click | Left menu button |
+| Menu | Right thumbstick click (or left menu button) | Left or right thumbstick click | Left menu button (WMR: right thumbstick click) |
 | Menus | Thumbsticks | Thumbsticks | Trackpads / thumbsticks |
 
 Keyboard, gamepads and racing wheels work as on the PC version as well.

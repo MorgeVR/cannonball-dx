@@ -213,7 +213,7 @@ namespace
                  a_trigger = XR_NULL_HANDLE, a_stick = XR_NULL_HANDLE,
                  a_button_a = XR_NULL_HANDLE, a_button_b = XR_NULL_HANDLE,
                  a_button_x = XR_NULL_HANDLE, a_button_y = XR_NULL_HANDLE,
-                 a_menu = XR_NULL_HANDLE, a_haptic = XR_NULL_HANDLE;
+                 a_menu = XR_NULL_HANDLE, a_menu_alt = XR_NULL_HANDLE, a_haptic = XR_NULL_HANDLE;
         Hand hands[2];                  // 0 = left, 1 = right
         Wheel wheel;
         bool key_state[20] = {};        // last state sent per Input::presses
@@ -870,6 +870,9 @@ namespace
         ctx.a_button_x  = make_action("button_x", "Gear",                XR_ACTION_TYPE_BOOLEAN_INPUT,    false);
         ctx.a_button_y  = make_action("button_y", "Start",               XR_ACTION_TYPE_BOOLEAN_INPUT,    false);
         ctx.a_menu      = make_action("menu", "Menu",                    XR_ACTION_TYPE_BOOLEAN_INPUT,    false);
+        // The left menu button is often taken by the system or by PC
+        // streaming apps: the right thumbstick click opens the menu too.
+        ctx.a_menu_alt  = make_action("menu_alt", "Menu (thumbstick)",   XR_ACTION_TYPE_BOOLEAN_INPUT,    false);
         ctx.a_haptic    = make_action("rumble", "Rumble",                XR_ACTION_TYPE_VIBRATION_OUTPUT, true);
 
         // Bindings per controller type; the runtime picks the one in use.
@@ -904,6 +907,7 @@ namespace
             { &ctx.a_button_x,  "/user/hand/left/input/x/click" },
             { &ctx.a_button_y,  "/user/hand/left/input/y/click" },
             { &ctx.a_menu,      "/user/hand/left/input/menu/click" },
+            { &ctx.a_menu_alt,  "/user/hand/right/input/thumbstick/click" },
             { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
             { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
 #ifndef __ANDROID__
@@ -923,6 +927,7 @@ namespace
             { &ctx.a_button_x,  "/user/hand/left/input/a/click" },
             { &ctx.a_button_y,  "/user/hand/left/input/b/click" },
             { &ctx.a_menu,      "/user/hand/left/input/thumbstick/click" },
+            { &ctx.a_menu_alt,  "/user/hand/right/input/thumbstick/click" },
             { &ctx.a_haptic,    "/user/hand/left/output/haptic" },
             { &ctx.a_haptic,    "/user/hand/right/output/haptic" } });
         // HTC Vive wands: trackpads for menus, trackpad clicks change gear,
@@ -952,6 +957,7 @@ namespace
             { &ctx.a_trigger,   "/user/hand/right/input/trigger/value" },
             { &ctx.a_stick,     "/user/hand/left/input/thumbstick" },
             { &ctx.a_stick,     "/user/hand/right/input/thumbstick" },
+            { &ctx.a_menu_alt,  "/user/hand/right/input/thumbstick/click" },
             { &ctx.a_button_a,  "/user/hand/right/input/trackpad/click" },
             { &ctx.a_button_x,  "/user/hand/left/input/trackpad/click" },
             { &ctx.a_button_b,  "/user/hand/right/input/menu/click" },
@@ -1792,7 +1798,7 @@ void update_controls()
     set_key(Input::BACK, b);
     set_key(Input::VIEWPOINT, b && in_game);
     set_key(Input::START, y);
-    set_key(Input::MENU, get_bool(ctx.a_menu));
+    set_key(Input::MENU, get_bool(ctx.a_menu) || get_bool(ctx.a_menu_alt));
 
     // Menus: either thumbstick moves the cursor (with hysteresis).
     const float sx = std::fabs(lstick.x) > std::fabs(rstick.x) ? lstick.x : rstick.x;
