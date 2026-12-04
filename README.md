@@ -14,6 +14,19 @@ The additional work in this fork was developed with assistance from **ChatGPT by
 
 > Official CannonBall-SE releases are available from the upstream project: https://github.com/J1mbo/cannonball-se/releases
 
+> ## 🥽 CannonBall DX VR (this fork)
+>
+> This fork by **MorgeVR** adds 3D and virtual reality to CannonBall DX. Three versions, from the [Releases](https://github.com/MorgeVR/cannonball-dx/releases) page:
+>
+> | Download | For | What you get |
+> |---|---|---|
+> | **CannonBall DX VR for Meta Quest** (`.apk`) | Quest 3 / 3S / Pro / 2, standalone | Full VR: 3D big screen or sit in an OutRun Deluxe cabinet, steer with the controllers like a wheel (two hands or one), optional 360° skybox |
+> | **CannonBall DX VR for PC VR** (`.zip`) | Quest via Link / Air Link / Virtual Desktop, SteamVR (Index, Vive), Windows MR | The same full VR, through OpenXR on Windows |
+> | **CannonBall DX 3D for PC** (`.zip`) | Monitors, 3D TVs, Virtual Desktop and other screen-sharing apps | The normal game with layered stereo 3D (side by side / top and bottom) |
+>
+> You need your own OutRun ROMs. The arcade cabinet model and skybox panoramas are free downloads you add yourself.
+> Guides: [Meta Quest](docs/QUEST-VR.md) · [PC VR](docs/PCVR.md) · [Stereo 3D](docs/STEREO-3D.md)
+
 ![CannonBall DX 21:9 Gameplay](screenshots/cannonballdx219.jpg)
 
 ---

@@ -67,3 +67,22 @@ CannonBall DX uses miniz for read-only ZIP archive access so OutRun ROMs can be
 loaded directly from MAME ZIP sets. The dependency is fetched at build time from a
 pinned upstream revision. miniz permits unrestricted use under its public-domain /
 Unlicense terms.
+
+## VR builds (Meta Quest and PC VR)
+
+The VR builds additionally use:
+
+- **OpenXR loader** (Khronos Group), Apache License 2.0.
+  Quest: `org.khronos.openxr:openxr_loader_for_android`; PC VR:
+  `openxr_loader.dll` built from https://github.com/KhronosGroup/OpenXR-SDK.
+- **SDL2** (Android build compiled from source), zlib license.
+- **mpg123** (Android build compiled from source), LGPL 2.1.
+- **TinyXML-2**, zlib license.
+- **stb_image** (Sean Barrett), public domain / MIT: cabinet textures and
+  `.hdr` skybox images.
+- **tinyexr** (Syoyo Fujita and contributors), BSD 3-Clause License,
+  including parts of OpenEXR (BSD 3-Clause): `.exr` skybox images.
+
+Not included: the arcade cabinet 3D model ("OutRun Deluxe Type" on 3D
+Warehouse) and skybox panoramas are downloaded by players themselves under
+their own terms. OutRun ROMs are never included.
