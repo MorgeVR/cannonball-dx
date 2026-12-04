@@ -810,7 +810,8 @@ void OMusic::tick_original(oentry* fm, oentry* dial, oentry* hand)
 // Enhanced music selection: one physical wheel zone per available track.
 void OMusic::tick_enhanced(oentry* fm, oentry* dial, oentry* hand)
 {
-    const bool analog_selector = input.analog && input.gamepad;
+    // VR controllers steer like an analog wheel too (not a "gamepad").
+    const bool analog_selector = input.analog && (input.gamepad || input.vr_axes);
 
     if (analog_selector)
     {
