@@ -50,6 +50,10 @@ RenderSurface::~RenderSurface()
 {
 }
 
+// VR: a video restart must keep the window and GL context, which the
+// headset session is bound to. Everything else is rebuilt as usual.
+static bool g_keep_gl_context = false;
+
 bool RenderSurface::init(int source_width, int source_height,
                          int source_scale, int video_mode_requested, int scanlines_requested)
 {
@@ -119,7 +123,8 @@ void RenderSurface::swap_buffers()
 
 void RenderSurface::disable()
 {
-    if (display_event_watch_registered)
+    const bool keep_context = g_keep_gl_context && window && glContext;
+    if (display_event_watch_registered && !keep_context)
     {
         SDL_DelEventWatch(&RenderSurface::display_event_watch, this);
         display_event_watch_registered = false;
@@ -142,11 +147,14 @@ void RenderSurface::disable()
 
     glb::shutdown();
 
-    // delete the SDL‑GL context
-    if (glContext) { SDL_GL_DeleteContext(glContext); glContext = nullptr; }
+    if (!keep_context)
+    {
+        // delete the SDL‑GL context
+        if (glContext) { SDL_GL_DeleteContext(glContext); glContext = nullptr; }
 
-    // destroy window and quit SDL_gpu
-    if (window) { SDL_DestroyWindow(window); window = nullptr; }
+        // destroy window and quit SDL_gpu
+        if (window) { SDL_DestroyWindow(window); window = nullptr; }
+    }
 
     // Free the CPU surfaces.
     if (GameSurface[0]) { SDL_FreeSurface(GameSurface[0]); GameSurface[0] = nullptr; }
@@ -586,74 +594,83 @@ bool RenderSurface::init_sdl(int video_mode)
     // Create a window manually so that it can be closed on video restart (e.g. Blargg on/off)
     // Now create our window (with an OpenGL flag)
 
-    window = SDL_CreateWindow("CannonBall DX",
-        SDL_WINDOWPOS_CENTERED_DISPLAY(target_display),
-        SDL_WINDOWPOS_CENTERED_DISPLAY(target_display),
-        scn_width, scn_height, SDL_WINDOW_OPENGL);
-
-    if (!window) {
-        std::cerr << "Window creation failed: " << SDL_GetError() << std::endl;
-        return false;
-    }
-
-    current_display = SDL_GetWindowDisplayIndex(window);
-    if (current_display < 0)
-        current_display = target_display;
-    display_count_cache = SDL_GetNumVideoDisplays();
-
-    SDL_AddEventWatch(&RenderSurface::display_event_watch, this);
-    display_event_watch_registered = true;
-
-    // Create the ES context
-    glContext = SDL_GL_CreateContext(window);
-    if (!glContext) {
-        std::cerr << "Failed to create GLES context: " << SDL_GetError() << std::endl;
-        return false;
-    }
-
-    // Keep the existing Fullscreen option borderless. Exclusive uses the
-    // monitor's current desktop resolution and refresh rate as a real SDL mode.
-    if (video_mode == video_settings_t::MODE_EXCLUSIVE)
+    if (g_keep_gl_context && window && glContext)
     {
-        const int display_index = SDL_GetWindowDisplayIndex(window);
-        SDL_DisplayMode desktop_mode{};
-
-        if (display_index < 0 ||
-            SDL_GetDesktopDisplayMode(display_index, &desktop_mode) != 0)
-        {
-            std::cerr << "Failed to query desktop display mode: "
-                      << SDL_GetError() << std::endl;
-            return false;
-        }
-
-        if (SDL_SetWindowDisplayMode(window, &desktop_mode) != 0)
-        {
-            std::cerr << "Failed to set exclusive desktop mode: "
-                      << SDL_GetError() << std::endl;
-            return false;
-        }
-
-        if (SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN) != 0)
-        {
-            std::cerr << "Failed to enter exclusive fullscreen mode: "
-                      << SDL_GetError() << std::endl;
-            return false;
-        }
-
-        std::cout << "Exclusive fullscreen: "
-                  << desktop_mode.w << "x" << desktop_mode.h;
-        if (desktop_mode.refresh_rate > 0)
-            std::cout << " @ " << desktop_mode.refresh_rate << " Hz";
-        std::cout << std::endl;
+        // VR restart: same window and context (see g_keep_gl_context).
+        SDL_GL_MakeCurrent(window, glContext);
     }
-    else if (video_mode == video_settings_t::MODE_FULL)
+    else
     {
-        if (SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
-        {
-            std::cerr << "Failed to enter borderless fullscreen mode: "
-                      << SDL_GetError() << std::endl;
+        window = SDL_CreateWindow("CannonBall DX",
+            SDL_WINDOWPOS_CENTERED_DISPLAY(target_display),
+            SDL_WINDOWPOS_CENTERED_DISPLAY(target_display),
+            scn_width, scn_height, SDL_WINDOW_OPENGL);
+
+        if (!window) {
+            std::cerr << "Window creation failed: " << SDL_GetError() << std::endl;
             return false;
         }
+
+        current_display = SDL_GetWindowDisplayIndex(window);
+        if (current_display < 0)
+            current_display = target_display;
+        display_count_cache = SDL_GetNumVideoDisplays();
+
+        SDL_AddEventWatch(&RenderSurface::display_event_watch, this);
+        display_event_watch_registered = true;
+
+        // Create the ES context
+        glContext = SDL_GL_CreateContext(window);
+        if (!glContext) {
+            std::cerr << "Failed to create GLES context: " << SDL_GetError() << std::endl;
+            return false;
+        }
+
+        // Keep the existing Fullscreen option borderless. Exclusive uses the
+        // monitor's current desktop resolution and refresh rate as a real SDL mode.
+        if (video_mode == video_settings_t::MODE_EXCLUSIVE)
+        {
+            const int display_index = SDL_GetWindowDisplayIndex(window);
+            SDL_DisplayMode desktop_mode{};
+
+            if (display_index < 0 ||
+                SDL_GetDesktopDisplayMode(display_index, &desktop_mode) != 0)
+            {
+                std::cerr << "Failed to query desktop display mode: "
+                          << SDL_GetError() << std::endl;
+                return false;
+            }
+
+            if (SDL_SetWindowDisplayMode(window, &desktop_mode) != 0)
+            {
+                std::cerr << "Failed to set exclusive desktop mode: "
+                          << SDL_GetError() << std::endl;
+                return false;
+            }
+
+            if (SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN) != 0)
+            {
+                std::cerr << "Failed to enter exclusive fullscreen mode: "
+                          << SDL_GetError() << std::endl;
+                return false;
+            }
+
+            std::cout << "Exclusive fullscreen: "
+                      << desktop_mode.w << "x" << desktop_mode.h;
+            if (desktop_mode.refresh_rate > 0)
+                std::cout << " @ " << desktop_mode.refresh_rate << " Hz";
+            std::cout << std::endl;
+        }
+        else if (video_mode == video_settings_t::MODE_FULL)
+        {
+            if (SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP) != 0)
+            {
+                std::cerr << "Failed to enter borderless fullscreen mode: "
+                          << SDL_GetError() << std::endl;
+                return false;
+            }
+        }
+
     }
 
     // --- Tiny ES2 backend init (replaces SDL_gpu) ---
@@ -1746,6 +1763,8 @@ void RenderSurface::draw_frame(uint16_t* pixels, int fastpass)
 // ------------------------------------------------------------------------------------------------
 namespace vr_bridge
 {
+    void set_keep_context(bool keep) { g_keep_gl_context = keep; }
+
     void set_render_target(unsigned int fbo, int width, int height) { glb::set_render_target(fbo, width, height); }
     void clear_render_target() { glb::clear_render_target(); }
 }

@@ -1030,6 +1030,8 @@ static int main_loop() {
 // frames: at 120 Hz that is exactly one game frame per two headset frames.
 // The game pauses while the system menu is open or the headset is off.
 // ------------------------------------------------------------------------------------------------
+namespace vr_bridge { void set_keep_context(bool keep); }
+
 static int main_loop_vr()
 {
     std::cout << "VR: running in the headset" << std::endl;
@@ -1087,15 +1089,32 @@ static int main_loop_vr()
 
         vr::end_frame();
 
-        // Engine resolution changes rebuild the GL context, which the headset
-        // session is bound to. Not supported in VR yet: keep the current one.
+        // Video restarts (aspect ratio, resolution) rebuild the renderer
+        // but keep the window and GL context, which the headset session is
+        // bound to.
         if (config.videoRestartRequired)
         {
-            // Includes switching the Blargg CRT filter on/off: saved, and
-            // applied the next time the game starts.
-            std::cout << "VR: this video change applies when the app is next started." << std::endl;
-            config.video.hires_next = config.video.hires;
+            const int previous_hires = config.video.hires;
+            vr_bridge::set_keep_context(true);
+            video.disable();
+            config.video.hires = config.video.hires_next;
+            bool restarted = video.init(&roms, &config.video, true);
+            if (!restarted)
+            {
+                std::cerr << "VR: video restart failed; restoring the previous resolution.\n";
+                config.video.hires = previous_hires;
+                config.video.hires_next = previous_hires;
+                restarted = video.init(&roms, &config.video, true);
+            }
+            vr_bridge::set_keep_context(false);
             config.videoRestartRequired = false;
+            if (!restarted)
+            {
+                std::cerr << "VR: unable to restore video; shutting down.\n";
+                cannonball::state = STATE_QUIT;
+                break;
+            }
+            video.sprite_layer->set_x_clip(false);
         }
 
         const auto fpsNow = std::chrono::steady_clock::now();
