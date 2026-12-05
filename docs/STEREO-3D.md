@@ -105,6 +105,7 @@ keyboard is hard to reach. With a gamepad, or VR controllers passed through
 as a gamepad, click the **right stick** to open the menu (unless you have
 bound that button to something else). **F5** always works too.
 
-Gamepads (and VR controllers passed through as one) drive the car whenever
-no racing wheel is connected, even if INPUT MODE is set to WHEEL. With a
-wheel plugged in, the INPUT MODE setting decides as before.
+To **drive** with a gamepad (or VR controllers passed through as one), the
+CannonBall DX **INPUT MODE** (controls menu) must be **GAMEPAD**. Once a
+racing wheel has been set up it switches to **WHEEL**, and gamepads are then
+only used in the menus.

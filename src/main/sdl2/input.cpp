@@ -324,7 +324,7 @@ namespace
     void refresh_wheel_force_feedback()
     {
 #ifdef _WIN32
-        if (!!config.gameplay_gamepad())
+        if (!config.input_mode_is_wheel())
             return;
 
         // The backend keeps the selected haptic device open. Rebinding the
@@ -348,7 +348,7 @@ namespace
     void release_wheel_force_feedback()
     {
 #ifdef _WIN32
-        if (!config.gameplay_gamepad())
+        if (config.input_mode_is_wheel())
             forcefeedback::close();
 #endif
     }
@@ -1331,7 +1331,7 @@ void Input::handle_joy_axis(SDL_JoyAxisEvent* evt)
     const bool controller_side =
         SDL_GameControllerFromInstanceID(evt->which) != nullptr;
     const bool wheel_runtime =
-        !config.gameplay_gamepad() || frontend_accepts_all_input_groups();
+        config.input_mode_is_wheel() || frontend_accepts_all_input_groups();
 
     // Raw joystick runtime is shared in the frontend but restricted to the
     // selected WHEEL family once gameplay starts.
@@ -1394,7 +1394,7 @@ void Input::handle_controller_axis(SDL_ControllerAxisEvent* evt)
 
     // GameController runtime is shared in the frontend but restricted to the
     // selected GAMEPAD family once gameplay starts.
-    if (config.gameplay_gamepad() || frontend_accepts_all_input_groups())
+    if (config.input_mode_is_gamepad() || frontend_accepts_all_input_groups())
         handle_axis(evt->which, evt->axis, evt->value);
 
     if (capture_group != -1)
@@ -1454,7 +1454,7 @@ void Input::handle_joy_down(SDL_JoyButtonEvent* evt)
     const bool controller_side =
         SDL_GameControllerFromInstanceID(evt->which) != nullptr;
     const bool wheel_runtime =
-        !config.gameplay_gamepad() || frontend_accepts_all_input_groups();
+        config.input_mode_is_wheel() || frontend_accepts_all_input_groups();
     const bool wheel_capture = capture_group == BINDING_WHEEL;
 
     if (wheel_capture || (!controller_side && wheel_runtime))
@@ -1512,7 +1512,7 @@ void Input::handle_joy_up(SDL_JoyButtonEvent* evt)
     const bool controller_side =
         SDL_GameControllerFromInstanceID(evt->which) != nullptr;
     const bool wheel_runtime =
-        !config.gameplay_gamepad() || frontend_accepts_all_input_groups();
+        config.input_mode_is_wheel() || frontend_accepts_all_input_groups();
     const bool wheel_capture = capture_group == BINDING_WHEEL;
 
     if ((wheel_capture || (!controller_side && wheel_runtime)) &&
@@ -1572,7 +1572,7 @@ void Input::handle_joy_hat(SDL_JoyHatEvent* evt)
     const bool controller_side =
         SDL_GameControllerFromInstanceID(evt->which) != nullptr;
     const bool wheel_runtime =
-        !config.gameplay_gamepad() || frontend_accepts_all_input_groups();
+        config.input_mode_is_wheel() || frontend_accepts_all_input_groups();
 
     if (!controller_side && wheel_runtime)
     {
@@ -1640,7 +1640,7 @@ static bool right_stick_menu(Uint8 button)
 void Input::handle_controller_down(SDL_ControllerButtonEvent* evt)
 {
     const bool gamepad_runtime =
-        config.gameplay_gamepad() || frontend_accepts_all_input_groups();
+        config.input_mode_is_gamepad() || frontend_accepts_all_input_groups();
     const bool gamepad_capture = capture_group == BINDING_GAMEPAD;
     const int16_t saved_button = joy_button;
     const SDL_JoystickID saved_button_device = joy_button_device;
@@ -1729,7 +1729,7 @@ void Input::handle_controller_down(SDL_ControllerButtonEvent* evt)
 void Input::handle_controller_up(SDL_ControllerButtonEvent* evt)
 {
     const bool gamepad_runtime =
-        config.gameplay_gamepad() || frontend_accepts_all_input_groups();
+        config.input_mode_is_gamepad() || frontend_accepts_all_input_groups();
     const bool gamepad_capture = capture_group == BINDING_GAMEPAD;
     const int16_t saved_button = joy_button;
     const SDL_JoystickID saved_button_device = joy_button_device;
@@ -1815,7 +1815,7 @@ void Input::set_rumble(bool enable, float strength, int mode)
     // GAMEPAD rumble is mutually exclusive with wheel mode. Stop it once when
     // the mode changes, then leave the controller motors untouched until the
     // user selects GAMEPAD again.
-    if (!config.gameplay_gamepad())
+    if (!config.input_mode_is_gamepad())
     {
         if (!blocked_by_input_mode && controller)
             SDL_GameControllerRumble(controller, 0, 0, 0);

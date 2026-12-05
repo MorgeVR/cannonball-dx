@@ -26,7 +26,6 @@
 #include <cctype>
 #include <string>
 #include <cstdio>   // remove()
-#include <SDL.h>    // gameplay_gamepad(): connected joysticks
 
 #include "main.hpp"
 #include "config.hpp"
@@ -866,26 +865,4 @@ void Config::inc_traffic()
     }
     else
         engine.dip_traffic++;
-}
-
-// ---------------------------------------------------------------------------
-// See config_base.hpp. A racing wheel is any joystick that is not a standard
-// game controller, or that reports itself as a wheel. Checked once a second.
-// ---------------------------------------------------------------------------
-bool Config::gameplay_gamepad()
-{
-    if (input_mode() == INPUT_GAMEPAD)
-        return true;
-
-    static Uint32 checked = 0;
-    static bool wheel = true;
-    const Uint32 now = SDL_GetTicks();
-    if (checked == 0 || now - checked > 1000)
-    {
-        checked = now ? now : 1;
-        wheel = false;
-        for (int i = 0; i < SDL_NumJoysticks() && !wheel; ++i)
-            wheel = !SDL_IsGameController(i) || SDL_JoystickGetDeviceType(i) == SDL_JOYSTICK_TYPE_WHEEL;
-    }
-    return !wheel;
 }
