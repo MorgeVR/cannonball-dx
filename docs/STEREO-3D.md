@@ -104,3 +104,8 @@ Watching the PC version through Virtual Desktop or a similar app, the
 keyboard is hard to reach. With a gamepad, or VR controllers passed through
 as a gamepad, click the **right stick** to open the menu (unless you have
 bound that button to something else). **F5** always works too.
+
+To **drive** with a gamepad (or VR controllers passed through as one), the
+CannonBall DX **INPUT MODE** (controls menu) must be **GAMEPAD**. Once a
+racing wheel has been set up it switches to **WHEEL**, and gamepads are then
+only used in the menus.

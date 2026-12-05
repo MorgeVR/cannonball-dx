@@ -1658,7 +1658,8 @@ void Input::handle_controller_down(SDL_ControllerButtonEvent* evt)
 
     // Right stick click opens the menu too (handy with VR controllers passed
     // through as a gamepad), unless the player bound it to something else.
-    if (gamepad_runtime && !gamepad_capture && right_stick_menu(evt->button))
+    // Works in either INPUT MODE: reaching the menu must never depend on it.
+    if (!gamepad_capture && right_stick_menu(evt->button))
         set_key_state(MENU, true);
 
     // D-pad navigation is always available in the frontend. In gameplay it is
@@ -1742,7 +1743,7 @@ void Input::handle_controller_up(SDL_ControllerButtonEvent* evt)
         joy_button_device = saved_button_device;
     }
 
-    if (gamepad_runtime && !gamepad_capture && right_stick_menu(evt->button))
+    if (!gamepad_capture && right_stick_menu(evt->button))
         set_key_state(MENU, false);
 
     if (gamepad_runtime)
