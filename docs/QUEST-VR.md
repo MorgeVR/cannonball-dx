@@ -39,7 +39,7 @@ the game copies what is in its private folder over to `CannonBallDX`.
 
 ## Controls
 
-![Meta Quest controls](controls-quest.svg)
+![VR controls](controls-vr.svg)
 
 | Control | Action |
 | ------- | ------ |

@@ -30,6 +30,10 @@ If no headset or runtime is found, the game starts normally on the monitor.
 
 ## Controls
 
+![VR controls](controls-vr.svg)
+
+The picture shows Quest Touch controllers; other controllers map as follows:
+
 | Controller | Quest Touch | Valve Index | Vive / Windows MR |
 |---|---|---|---|
 | Hold wheel | Grip | Grip | Grip |

@@ -38,7 +38,7 @@ The additional work in this fork was developed with assistance from **ChatGPT by
 </p>
 
 <p align="center">
-<img src="docs/controls-quest.svg" alt="Meta Quest controller controls for CannonBall DX VR" width="90%">
+<img src="docs/controls-vr.svg" alt="VR controller controls for CannonBall DX VR (Quest and PC VR)" width="90%">
 </p>
 
 ![CannonBall DX 21:9 Gameplay](screenshots/cannonballdx219.jpg)

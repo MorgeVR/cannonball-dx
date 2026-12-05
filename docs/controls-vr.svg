@@ -37,8 +37,8 @@
     <rect x="1090" y="133" width="160" height="9" fill="#14122b"/>
   </g>
 
-  <text x="40" y="62" class="title">CannonBall DX VR · Meta Quest controls</text>
-  <text x="40" y="92" class="sub">Default controls in the Quest version and in PC VR with Touch controllers</text>
+  <text x="40" y="62" class="title">CannonBall DX VR · VR controls</text>
+  <text x="40" y="92" class="sub">Meta Quest Touch controllers · Quest version and PC VR (Link, Air Link, Virtual Desktop, SteamVR)</text>
 
   <!-- ============ LEFT CONTROLLER (centre 360,300) ============ -->
   <text x="360" y="128" class="hand" text-anchor="middle">LEFT</text>
