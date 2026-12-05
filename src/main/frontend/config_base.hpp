@@ -366,6 +366,11 @@ public:
         return INPUT_GAMEPAD;
     }
 
+    // Gameplay device family actually in use: GAMEPAD when selected, and
+    // also when WHEEL is selected but no racing wheel is connected (so a
+    // gamepad, or VR controllers passed through as one, always works).
+    bool gameplay_gamepad();
+
     bool input_mode_is_gamepad()
     {
         return input_mode() == INPUT_GAMEPAD;

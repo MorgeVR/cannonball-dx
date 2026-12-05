@@ -64,7 +64,7 @@ void OInputs::tick()
     {
         bool target_has_matrix_binding = false;
         const char active_group =
-            config.input_mode_is_gamepad() ? 'G' : 'W';
+            config.gameplay_gamepad() ? 'G' : 'W';
 
         for (const auto& binding : config.controls.device_bindings)
         {
