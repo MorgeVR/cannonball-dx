@@ -39,6 +39,8 @@ the game copies what is in its private folder over to `CannonBallDX`.
 
 ## Controls
 
+![Meta Quest controls](controls-quest.svg)
+
 | Control | Action |
 | ------- | ------ |
 | **Both grips + turn your hands** | Two-handed steering: turn like a real wheel |

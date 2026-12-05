@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800" width="1280" height="800" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14122b"/>
+      <stop offset="0.62" stop-color="#2a1740"/>
+      <stop offset="1" stop-color="#4a1d3f"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a4a55"/>
+      <stop offset="1" stop-color="#2a2a32"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd23f"/>
+      <stop offset="1" stop-color="#ff5a8a"/>
+    </linearGradient>
+    <style>
+      .title { fill: #ffffff; font-size: 34px; font-weight: 700; }
+      .sub { fill: #c9c3e6; font-size: 17px; }
+      .hand { fill: #9f97c9; font-size: 15px; font-weight: 700; letter-spacing: 3px; }
+      .name { font-size: 17px; font-weight: 700; }
+      .desc { fill: #e8e4ff; font-size: 15px; }
+      .key { fill: #ffffff; font-size: 15px; font-weight: 700; }
+      .line { stroke: #8f88b8; stroke-width: 1.6; fill: none; }
+      .card { fill: #ffffff; fill-opacity: 0.06; stroke: #ffffff; stroke-opacity: 0.18; }
+      .ctitle { fill: #ffffff; font-size: 19px; font-weight: 700; }
+      .ctext { fill: #d9d4f5; font-size: 15px; }
+      .foot { fill: #a9a2d0; font-size: 14px; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="800" fill="url(#bg)"/>
+  <!-- OutRun-style sunset stripes behind the title -->
+  <g opacity="0.16">
+    <circle cx="1170" cy="95" r="70" fill="url(#sun)"/>
+    <rect x="1090" y="100" width="160" height="6" fill="#14122b"/>
+    <rect x="1090" y="116" width="160" height="7" fill="#14122b"/>
+    <rect x="1090" y="133" width="160" height="9" fill="#14122b"/>
+  </g>
+
+  <text x="40" y="62" class="title">CannonBall DX VR · Meta Quest controls</text>
+  <text x="40" y="92" class="sub">Default controls in the Quest version and in PC VR with Touch controllers</text>
+
+  <!-- ============ LEFT CONTROLLER (centre 360,300) ============ -->
+  <text x="360" y="128" class="hand" text-anchor="middle">LEFT</text>
+  <g transform="translate(360,300)">
+    <rect x="-42" y="10" width="84" height="230" rx="42" fill="url(#body)" stroke="#6b6b78" stroke-width="2" transform="rotate(8)"/>
+    <!-- grip (outer side of the handle) -->
+    <rect x="-66" y="60" width="24" height="120" rx="12" fill="#ffd23f" transform="rotate(8)"/>
+    <!-- trigger -->
+    <rect x="-30" y="-118" width="70" height="30" rx="13" fill="#ff5a5f"/>
+    <ellipse cx="0" cy="0" rx="112" ry="88" fill="url(#body)" stroke="#6b6b78" stroke-width="2"/>
+    <!-- thumbstick -->
+    <circle cx="-40" cy="-10" r="31" fill="#1b1b22" stroke="#8a8a99" stroke-width="2"/>
+    <circle cx="-40" cy="-10" r="19" fill="#34343f"/>
+    <!-- Y and X -->
+    <circle cx="45" cy="-35" r="18" fill="#1b1b22" stroke="#4cc9f0" stroke-width="2.5"/>
+    <text x="45" y="-30" class="key" text-anchor="middle">Y</text>
+    <circle cx="40" cy="15" r="18" fill="#1b1b22" stroke="#4cc9f0" stroke-width="2.5"/>
+    <text x="40" y="20" class="key" text-anchor="middle">X</text>
+    <!-- menu button -->
+    <circle cx="-5" cy="52" r="11" fill="#1b1b22" stroke="#c77dff" stroke-width="2.5"/>
+    <path d="M -10 47.5 h 10 M -10 52 h 10 M -10 56.5 h 10" stroke="#ffffff" stroke-width="1.8" transform="translate(5,0)"/>
+  </g>
+
+  <!-- left outer labels -->
+  <path class="line" d="M 240 168 L 300 168 L 358 190"/>
+  <text x="235" y="164" class="name" text-anchor="end" fill="#ff5a5f">Trigger</text>
+  <text x="235" y="184" class="desc" text-anchor="end">Brake</text>
+
+  <path class="line" d="M 240 272 L 318 288"/>
+  <text x="235" y="268" class="name" text-anchor="end" fill="#e8e4ff">Thumbstick</text>
+  <text x="235" y="288" class="desc" text-anchor="end">Steer without holding the wheel</text>
+  <text x="235" y="306" class="desc" text-anchor="end">Move around menus</text>
+
+  <path class="line" d="M 240 372 L 350 352"/>
+  <text x="235" y="368" class="name" text-anchor="end" fill="#c77dff">Menu button ≡</text>
+  <text x="235" y="388" class="desc" text-anchor="end">Game menu (if the system</text>
+  <text x="235" y="406" class="desc" text-anchor="end">does not use it)</text>
+
+  <path class="line" d="M 240 462 L 276 455"/>
+  <text x="235" y="458" class="name" text-anchor="end" fill="#ffd23f">Grip</text>
+  <text x="235" y="478" class="desc" text-anchor="end">Hold the wheel</text>
+
+  <!-- left middle labels -->
+  <path class="line" d="M 424 265 L 480 255"/>
+  <text x="486" y="251" class="name" fill="#4cc9f0">Y</text>
+  <text x="506" y="251" class="desc">Start</text>
+  <path class="line" d="M 419 315 L 480 315"/>
+  <text x="486" y="311" class="name" fill="#4cc9f0">X</text>
+  <text x="506" y="311" class="desc">Gear (low)</text>
+
+  <!-- ============ RIGHT CONTROLLER (centre 920,300) ============ -->
+  <text x="920" y="128" class="hand" text-anchor="middle">RIGHT</text>
+  <g transform="translate(920,300)">
+    <rect x="-42" y="10" width="84" height="230" rx="42" fill="url(#body)" stroke="#6b6b78" stroke-width="2" transform="rotate(-8)"/>
+    <rect x="42" y="60" width="24" height="120" rx="12" fill="#ffd23f" transform="rotate(-8)"/>
+    <rect x="-40" y="-118" width="70" height="30" rx="13" fill="#3ddc84"/>
+    <ellipse cx="0" cy="0" rx="112" ry="88" fill="url(#body)" stroke="#6b6b78" stroke-width="2"/>
+    <circle cx="40" cy="-10" r="31" fill="#1b1b22" stroke="#c77dff" stroke-width="2.5"/>
+    <circle cx="40" cy="-10" r="19" fill="#34343f"/>
+    <circle cx="-45" cy="-35" r="18" fill="#1b1b22" stroke="#4cc9f0" stroke-width="2.5"/>
+    <text x="-45" y="-30" class="key" text-anchor="middle">B</text>
+    <circle cx="-40" cy="15" r="18" fill="#1b1b22" stroke="#4cc9f0" stroke-width="2.5"/>
+    <text x="-40" y="20" class="key" text-anchor="middle">A</text>
+    <!-- system button -->
+    <circle cx="5" cy="52" r="11" fill="#1b1b22" stroke="#8a8a99" stroke-width="2"/>
+    <circle cx="5" cy="52" r="4" fill="#8a8a99"/>
+  </g>
+
+  <!-- right middle labels -->
+  <path class="line" d="M 856 265 L 800 255"/>
+  <text x="794" y="251" class="name" text-anchor="end" fill="#4cc9f0">B</text>
+  <text x="774" y="251" class="desc" text-anchor="end">Change view · Back</text>
+  <path class="line" d="M 861 315 L 800 315"/>
+  <text x="794" y="311" class="name" text-anchor="end" fill="#4cc9f0">A</text>
+  <text x="774" y="311" class="desc" text-anchor="end">Gear (high) · Select</text>
+
+  <!-- right outer labels -->
+  <path class="line" d="M 1040 168 L 980 168 L 918 190"/>
+  <text x="1045" y="164" class="name" fill="#3ddc84">Trigger</text>
+  <text x="1045" y="184" class="desc">Accelerate</text>
+
+  <path class="line" d="M 1040 272 L 962 288"/>
+  <text x="1045" y="268" class="name" fill="#c77dff">Thumbstick</text>
+  <text x="1045" y="288" class="desc">Move around menus</text>
+  <text x="1045" y="306" class="desc">Click: game menu</text>
+
+  <path class="line" d="M 1040 372 L 935 352"/>
+  <text x="1045" y="368" class="name" fill="#e8e4ff">Meta button (hold)</text>
+  <text x="1045" y="388" class="desc">Recentre the view</text>
+
+  <path class="line" d="M 1040 462 L 1002 455"/>
+  <text x="1045" y="458" class="name" fill="#ffd23f">Grip</text>
+  <text x="1045" y="478" class="desc">Hold the wheel</text>
+
+  <!-- ============ STEERING STRIP ============ -->
+  <text x="40" y="560" class="hand">THREE WAYS TO STEER</text>
+
+  <!-- two hands -->
+  <rect x="40" y="578" width="388" height="150" rx="16" class="card"/>
+  <g transform="translate(110,653)">
+    <circle r="40" fill="none" stroke="#d9d4f5" stroke-width="7"/>
+    <path d="M -38 0 H 38 M 0 0 V 38" stroke="#d9d4f5" stroke-width="6"/>
+    <circle cx="-34" cy="-20" r="10" fill="#ffd23f"/>
+    <circle cx="34" cy="-20" r="10" fill="#ffd23f"/>
+    <path d="M -22 -52 A 56 56 0 0 1 22 -52" stroke="#ffd23f" stroke-width="3" fill="none"/>
+    <path d="M 22 -52 l -9 -5 m 9 5 l -3 10" stroke="#ffd23f" stroke-width="3" fill="none"/>
+  </g>
+  <text x="175" y="628" class="ctitle">Two hands</text>
+  <text x="175" y="654" class="ctext">Squeeze both grips and turn</text>
+  <text x="175" y="674" class="ctext">your hands like a real wheel.</text>
+
+  <!-- one hand -->
+  <rect x="446" y="578" width="388" height="150" rx="16" class="card"/>
+  <g transform="translate(516,653)">
+    <circle r="40" fill="none" stroke="#d9d4f5" stroke-width="7"/>
+    <path d="M -38 0 H 38 M 0 0 V 38" stroke="#d9d4f5" stroke-width="6"/>
+    <circle cx="34" cy="-20" r="10" fill="#ffd23f"/>
+    <path d="M 18 -40 A 18 9 0 1 1 50 -40" stroke="#ffd23f" stroke-width="3" fill="none"/>
+    <path d="M 50 -40 l -1 9 m 1 -9 l -9 1" stroke="#ffd23f" stroke-width="3" fill="none"/>
+  </g>
+  <text x="581" y="628" class="ctitle">One hand</text>
+  <text x="581" y="654" class="ctext">Squeeze one grip and twist</text>
+  <text x="581" y="674" class="ctext">your wrist (either hand).</text>
+
+  <!-- thumbstick -->
+  <rect x="852" y="578" width="388" height="150" rx="16" class="card"/>
+  <g transform="translate(922,653)">
+    <circle r="30" fill="#1b1b22" stroke="#8a8a99" stroke-width="2"/>
+    <circle r="18" fill="#34343f"/>
+    <path d="M -38 0 h -14 m 0 0 l 8 -7 m -8 7 l 8 7 M 38 0 h 14 m 0 0 l -8 -7 m 8 7 l -8 7" stroke="#ffd23f" stroke-width="3" fill="none"/>
+  </g>
+  <text x="1000" y="628" class="ctitle">Thumbstick</text>
+  <text x="1000" y="654" class="ctext">No grip held: push the left</text>
+  <text x="1000" y="674" class="ctext">thumbstick left and right.</text>
+
+  <text x="40" y="766" class="foot">Gear buttons follow the game's gear setting. Settings, rumble and wheel options: Video › VR SETTINGS.</text>
+  <text x="40" y="786" class="foot">PC VR: Index, Vive and Windows MR controllers are supported too · racing wheels and gamepads keep working.</text>
+</svg>
