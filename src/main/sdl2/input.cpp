@@ -1626,6 +1626,17 @@ void Input::handle_joy_hat(SDL_JoyHatEvent* evt)
     }
 }
 
+// Game controller right stick click as an extra Menu button, when no
+// gamepad binding uses it. Only standard game controllers (SDL mapping)
+// reach this path; racing wheels report raw joystick buttons instead.
+static bool right_stick_menu(Uint8 button)
+{
+    if (button != SDL_CONTROLLER_BUTTON_RIGHTSTICK) return false;
+    for (int i = 0; i < static_cast<int>(sizeof(config.controls.padconfig) / sizeof(config.controls.padconfig[0])); ++i)
+        if (config.controls.padconfig[i] == SDL_CONTROLLER_BUTTON_RIGHTSTICK) return false;
+    return true;
+}
+
 void Input::handle_controller_down(SDL_ControllerButtonEvent* evt)
 {
     const bool gamepad_runtime =
@@ -1644,6 +1655,11 @@ void Input::handle_controller_down(SDL_ControllerButtonEvent* evt)
         joy_button = saved_button;
         joy_button_device = saved_button_device;
     }
+
+    // Right stick click opens the menu too (handy with VR controllers passed
+    // through as a gamepad), unless the player bound it to something else.
+    if (gamepad_runtime && !gamepad_capture && right_stick_menu(evt->button))
+        set_key_state(MENU, true);
 
     // D-pad navigation is always available in the frontend. In gameplay it is
     // restricted to GAMEPAD mode just like the rest of that device family.
@@ -1725,6 +1741,9 @@ void Input::handle_controller_up(SDL_ControllerButtonEvent* evt)
         joy_button = saved_button;
         joy_button_device = saved_button_device;
     }
+
+    if (gamepad_runtime && !gamepad_capture && right_stick_menu(evt->button))
+        set_key_state(MENU, false);
 
     if (gamepad_runtime)
     {

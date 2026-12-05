@@ -97,3 +97,10 @@ float relative to each other, include these lines when reporting it.
   pixel or two across the seam between the eyes.
 - Sprites are flat cut-outs placed at depth: by design, like other layered 3D
   versions of the game.
+
+## Opening the menu in a headset
+
+Watching the PC version through Virtual Desktop or a similar app, the
+keyboard is hard to reach. With a gamepad, or VR controllers passed through
+as a gamepad, click the **right stick** to open the menu (unless you have
+bound that button to something else). **F5** always works too.
