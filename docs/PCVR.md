@@ -33,9 +33,8 @@ If no headset or runtime is found, the game starts normally on the monitor.
 Unzip the new version **over your existing folder** and let it replace the
 files. Your settings and wheel/controller mappings live in `config.xml`, which
 the package doesn't contain, so they are kept. (The defaults ship as
-`res/config.xml` and are only copied to `config.xml` on first run.) Builds
-before 1.0.1 did ship a `config.xml`, so back yours up once before installing
-an update over one of those.
+`res/config.xml` and are only copied to `config.xml` on first run.) To start
+again from the defaults, delete `config.xml`.
 
 ## Controls
 
