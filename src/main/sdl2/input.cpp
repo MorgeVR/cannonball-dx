@@ -829,7 +829,12 @@ void Input::set_device_binding(
                     {
                         // The editor asks for a LEFT turn. SDL convention is
                         // negative-left; invert hardware that reports opposite.
-                        binding.invert = delta > 0;
+                        // Racing wheels always follow the convention, and the
+                        // delta is unreliable for them (a wheel used to scroll
+                        // the menu is off-centre when capture starts, so its
+                        // return to centre reads as a right turn). Never
+                        // invert wheel steering.
+                        binding.invert = group == BINDING_WHEEL ? false : delta > 0;
                     }
                     break;
                 }
@@ -1063,7 +1068,9 @@ void Input::apply_device_axis(
 
         if (binding.target == device_binding_t::TARGET_STEER)
         {
-            int raw = binding.invert ? -value : value;
+            // Wheel steering ignores a stored invert flag: older builds could
+            // save one by mistake (see bind capture), reversing the steering.
+            int raw = (binding.invert && group != BINDING_WHEEL) ? -value : value;
 
             // wheel_zone is a WHEEL saturation setting, not a gamepad-stick
             // setting. Applying the default 75% wheel zone to a GameController
@@ -1626,14 +1633,26 @@ void Input::handle_joy_hat(SDL_JoyHatEvent* evt)
     }
 }
 
-// Game controller right stick click as an extra Menu button, when no
-// gamepad binding uses it. Only standard game controllers (SDL mapping)
-// reach this path; racing wheels report raw joystick buttons instead.
-static bool right_stick_menu(Uint8 button)
+// Game controller right stick click as an extra Menu button. Only standard
+// game controllers (SDL mapping) reach this path; racing wheels report raw
+// joystick buttons instead. The legacy padconfig array is NOT consulted: it
+// can hold raw wheel button numbers, and a wheel button numbered 8 used to
+// switch this off. Only a GAMEPAD binding that puts some other action on
+// R3 of this very controller turns it off.
+static bool right_stick_menu(const std::string& signature, Uint8 button)
 {
     if (button != SDL_CONTROLLER_BUTTON_RIGHTSTICK) return false;
-    for (int i = 0; i < static_cast<int>(sizeof(config.controls.padconfig) / sizeof(config.controls.padconfig[0])); ++i)
-        if (config.controls.padconfig[i] == SDL_CONTROLLER_BUTTON_RIGHTSTICK) return false;
+    for (const auto& binding : config.controls.device_bindings)
+    {
+        if (binding.type == device_binding_t::TYPE_BUTTON &&
+            binding.index == SDL_CONTROLLER_BUTTON_RIGHTSTICK &&
+            binding.target != device_binding_t::TARGET_MENU &&
+            binding_is_group(binding.device, Input::BINDING_GAMEPAD) &&
+            binding_matches_signature(binding.device, signature))
+        {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -1659,7 +1678,8 @@ void Input::handle_controller_down(SDL_ControllerButtonEvent* evt)
     // Right stick click opens the menu too (handy with VR controllers passed
     // through as a gamepad), unless the player bound it to something else.
     // Works in either INPUT MODE: reaching the menu must never depend on it.
-    if (!gamepad_capture && right_stick_menu(evt->button))
+    if (!gamepad_capture &&
+        right_stick_menu(get_device_signature(evt->which), evt->button))
         set_key_state(MENU, true);
 
     // D-pad navigation is always available in the frontend. In gameplay it is
@@ -1743,7 +1763,8 @@ void Input::handle_controller_up(SDL_ControllerButtonEvent* evt)
         joy_button_device = saved_button_device;
     }
 
-    if (!gamepad_capture && right_stick_menu(evt->button))
+    if (!gamepad_capture &&
+        right_stick_menu(get_device_signature(evt->which), evt->button))
         set_key_state(MENU, false);
 
     if (gamepad_runtime)
